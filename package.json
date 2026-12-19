@@ -1,0 +1,25 @@
+{
+  "name": "evolv",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c blue,green \"npm:server\" \"npm:web\"",
+    "web": "vite",
+    "server": "node server/index.mjs",
+    "wasm": "cd wasm && wasm-pack build --target web --out-dir ../src/wasm-pkg",
+    "build": "tsc && vite build && node scripts/copy-presets.mjs",
+    "preview": "vite preview",
+    "start": "NODE_ENV=production node server/index.mjs",
+    "pack-presets": "node scripts/pack-presets.mjs"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "concurrently": "^8.2.2",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}

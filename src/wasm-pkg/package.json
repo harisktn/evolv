@@ -1,0 +1,16 @@
+{
+  "name": "evolv_sim",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "evolv_sim_bg.wasm",
+    "evolv_sim.js",
+    "evolv_sim.d.ts",
+    "snippets"
+  ],
+  "main": "evolv_sim.js",
+  "types": "evolv_sim.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

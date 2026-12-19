@@ -1,0 +1,30 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_engine_free: (a: number, b: number) => void;
+export const engine_creature_count: (a: number) => number;
+export const engine_fill_brain_at: (a: number, b: number, c: number, d: number, e: any, f: number, g: number, h: any, i: number, j: number, k: any) => void;
+export const engine_fill_creatures: (a: number, b: number, c: number, d: any, e: number, f: number, g: any, h: number, i: number, j: any, k: number, l: number, m: any, n: number, o: number, p: any, q: number, r: number, s: any, t: number, u: number, v: any) => number;
+export const engine_fill_foods: (a: number, b: number, c: number, d: any) => void;
+export const engine_fill_foods_rect: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => void;
+export const engine_fill_render: (a: number, b: number, c: number, d: any) => void;
+export const engine_fill_tiles: (a: number, b: number, c: number, d: any, e: number, f: number, g: any) => void;
+export const engine_generate_world: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
+export const engine_height: (a: number) => number;
+export const engine_load: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number, x: number, y: number) => void;
+export const engine_load_creatures: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => void;
+export const engine_mate_count: (a: number) => number;
+export const engine_new: () => number;
+export const engine_next_id: (a: number) => number;
+export const engine_set_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
+export const engine_tick: (a: number) => void;
+export const engine_tick_batch: (a: number, b: number) => void;
+export const engine_tick_count: (a: number) => number;
+export const engine_tile_size: (a: number) => number;
+export const engine_width: (a: number) => number;
+export const w1_len: () => number;
+export const w2_len: () => number;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_start: () => void;
