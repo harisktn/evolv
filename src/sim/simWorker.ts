@@ -182,7 +182,13 @@ function takeFoodsBuf(count: number): Float32Array {
 function sameRect(a?: TileRect, b?: TileRect): boolean {
   if (!a && !b) return true;
   if (!a || !b) return false;
-  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+  return (
+    a.x === b.x &&
+    a.y === b.y &&
+    a.w === b.w &&
+    a.h === b.h &&
+    (a.stride ?? 1) === (b.stride ?? 1)
+  );
 }
 
 function takeRenderBuf(n: number): Float64Array {
@@ -206,10 +212,17 @@ function buildAndPostLight(reqId?: number, viewport?: TileRect): void {
     const y = Math.max(0, Math.min(h, viewport.y | 0));
     const cw = Math.max(0, Math.min(w - x, viewport.w | 0));
     const ch = Math.max(0, Math.min(h - y, viewport.h | 0));
-    rect = { x, y, w: cw, h: ch };
-    foods = takeFoodsBuf(cw * ch);
-    if (cw > 0 && ch > 0) {
-      engine.fill_foods_rect(x, y, cw, ch, foods);
+    const stride = Math.max(1, viewport.stride ?? 1);
+    rect = { x, y, w: cw, h: ch, stride };
+    const ow = cw === 0 ? 0 : Math.ceil(cw / stride);
+    const oh = ch === 0 ? 0 : Math.ceil(ch / stride);
+    foods = takeFoodsBuf(ow * oh);
+    if (ow > 0 && oh > 0) {
+      if (stride === 1) {
+        engine.fill_foods_rect(x, y, cw, ch, foods);
+      } else {
+        engine.fill_foods_strided(x, y, cw, ch, stride, foods);
+      }
     }
   } else {
     foods = takeFoodsBuf(w * h);

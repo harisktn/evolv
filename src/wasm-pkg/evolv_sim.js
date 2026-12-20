@@ -109,6 +109,26 @@ export class Engine {
         wasm.engine_fill_foods_rect(this.__wbg_ptr, val2, val3, val4, val5, ptr0, len0, out);
     }
     /**
+     * Sample foods from `[x0, x0+rw) × [y0, y0+rh)` every `stride` tiles.
+     * Output is row-major `ceil(rw/stride) × ceil(rh/stride)`.
+     * @param {number} x0
+     * @param {number} y0
+     * @param {number} rw
+     * @param {number} rh
+     * @param {number} stride
+     * @param {Float32Array} out
+     */
+    fill_foods_strided(x0, y0, rw, rh, stride, out) {
+        const val2 = +x0;
+        const val3 = +y0;
+        const val4 = +rw;
+        const val5 = +rh;
+        const val6 = +stride;
+        var ptr0 = passArrayF32ToWasm0(out, wasm.__wbindgen_malloc);
+        var len0 = WASM_VECTOR_LEN;
+        wasm.engine_fill_foods_strided(this.__wbg_ptr, val2, val3, val4, val5, val6, ptr0, len0, out);
+    }
+    /**
      * Lightweight per-creature snapshot for render/UI (no brains).
      * Stride 23: id,x,y,heading,energy,health,oxygen,alive,gestation,mateCost,
      * lastSpeed,lastTurn,lastEat,lastGestate,lastSpike,r,g,b,mem0..3,age

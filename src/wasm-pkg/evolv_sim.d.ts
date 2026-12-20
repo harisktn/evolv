@@ -16,6 +16,11 @@ export class Engine {
      */
     fill_foods_rect(x0: number, y0: number, rw: number, rh: number, out: Float32Array): void;
     /**
+     * Sample foods from `[x0, x0+rw) × [y0, y0+rh)` every `stride` tiles.
+     * Output is row-major `ceil(rw/stride) × ceil(rh/stride)`.
+     */
+    fill_foods_strided(x0: number, y0: number, rw: number, rh: number, stride: number, out: Float32Array): void;
+    /**
      * Lightweight per-creature snapshot for render/UI (no brains).
      * Stride 23: id,x,y,heading,energy,health,oxygen,alive,gestation,mateCost,
      * lastSpeed,lastTurn,lastEat,lastGestate,lastSpike,r,g,b,mem0..3,age
@@ -63,6 +68,7 @@ export interface InitOutput {
     readonly engine_fill_creatures: (a: number, b: number, c: number, d: any, e: number, f: number, g: any, h: number, i: number, j: any, k: number, l: number, m: any, n: number, o: number, p: any, q: number, r: number, s: any, t: number, u: number, v: any) => number;
     readonly engine_fill_foods: (a: number, b: number, c: number, d: any) => void;
     readonly engine_fill_foods_rect: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => void;
+    readonly engine_fill_foods_strided: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: any) => void;
     readonly engine_fill_render: (a: number, b: number, c: number, d: any) => void;
     readonly engine_fill_tiles: (a: number, b: number, c: number, d: any, e: number, f: number, g: any) => void;
     readonly engine_generate_world: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;

@@ -25,7 +25,14 @@ let foodsScratch = new Float32Array(0);
 let renderScratch = new Float64Array(0);
 const prevMapScratch = new Map<number, Creature>();
 
-export type TileRect = { x: number; y: number; w: number; h: number };
+export type TileRect = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** When > 1, `foods` is sampled every `stride` tiles. */
+  stride?: number;
+};
 
 export type PackedCreatures = {
   tick: number;
@@ -365,10 +372,28 @@ export function applyLightSnapshot(state: State, snap: LightSnapshot): State {
   const rect = snap.rect;
   if (rect) {
     const worldW = state.world.width;
+    const worldH = state.world.height;
     const { x, y, w, h } = rect;
-    for (let dy = 0; dy < h; dy++) {
-      const srcOff = dy * w;
-      dstFoods.set(srcFoods.subarray(srcOff, srcOff + w), (y + dy) * worldW + x);
+    const stride = Math.max(1, rect.stride ?? 1);
+    if (stride === 1) {
+      for (let dy = 0; dy < h; dy++) {
+        const srcOff = dy * w;
+        dstFoods.set(srcFoods.subarray(srcOff, srcOff + w), (y + dy) * worldW + x);
+      }
+    } else {
+      const ow = Math.max(1, Math.ceil(w / stride));
+      const oh = Math.max(1, Math.ceil(h / stride));
+      for (let dy = 0; dy < oh; dy++) {
+        const ty = y + dy * stride;
+        if (ty < 0 || ty >= worldH) continue;
+        const dstRow = ty * worldW;
+        const srcOff = dy * ow;
+        for (let dx = 0; dx < ow; dx++) {
+          const tx = x + dx * stride;
+          if (tx < 0 || tx >= worldW) continue;
+          dstFoods[dstRow + tx] = srcFoods[srcOff + dx]!;
+        }
+      }
     }
   } else if (srcFoods.length === dstFoods.length) {
     dstFoods.set(srcFoods);

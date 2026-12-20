@@ -11,12 +11,26 @@ const PRESET_DIR = path.join(__dirname, "presets");
 const DATA_DIR = path.join(__dirname, "data");
 
 const PROD = process.env.NODE_ENV === "production" || process.env.EVOLV_PROD === "1";
-const WRITABLE = !PROD && process.env.EVOLV_READONLY !== "1";
-const STORE_DIR = WRITABLE ? DATA_DIR : PRESET_DIR;
+
+function envFlag(name) {
+  const raw = process.env[name];
+  if (raw == null || raw === "") return null;
+  return !["0", "false", "no", "off"].includes(String(raw).trim().toLowerCase());
+}
+
+const writableEnv = envFlag("EVOLV_WRITABLE");
+const readonlyEnv = envFlag("EVOLV_READONLY");
+const WRITABLE =
+  writableEnv != null ? writableEnv : readonlyEnv != null ? !readonlyEnv : !PROD;
+
+const STORE_DIR = WRITABLE
+  ? path.resolve(process.env.EVOLV_DATA_DIR || DATA_DIR)
+  : PRESET_DIR;
 const INDEX_PATH = path.join(STORE_DIR, "index.json");
 const PAYLOAD_DIR = path.join(STORE_DIR, "payloads");
 
-const PORT = Number(process.env.PORT || (PROD ? 4173 : 3001));
+const defaultPort = PROD ? (WRITABLE ? 4174 : 4173) : 3001;
+const PORT = Number(process.env.PORT || defaultPort);
 const HOST = process.env.HOST || (PROD ? "0.0.0.0" : "127.0.0.1");
 const SAVE_TYPES = new Set(["map", "creature", "state"]);
 
@@ -26,6 +40,31 @@ function ensureDirs() {
   if (!fs.existsSync(INDEX_PATH)) {
     fs.writeFileSync(INDEX_PATH, "[]\n", "utf8");
   }
+}
+
+function seedWritableFromPresets() {
+  if (!WRITABLE) return;
+  ensureDirs();
+  let entries = [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(INDEX_PATH, "utf8"));
+    if (Array.isArray(parsed)) entries = parsed;
+  } catch {
+    entries = [];
+  }
+  if (entries.length > 0) return;
+  const presetIndexPath = path.join(PRESET_DIR, "index.json");
+  const presetPayloadDir = path.join(PRESET_DIR, "payloads");
+  if (!fs.existsSync(presetIndexPath)) return;
+  const presets = JSON.parse(fs.readFileSync(presetIndexPath, "utf8"));
+  if (!Array.isArray(presets) || presets.length === 0) return;
+  for (const meta of presets) {
+    const file = meta.format === "bin" ? `${meta.id}.bin.gz` : `${meta.id}.json`;
+    const from = path.join(presetPayloadDir, file);
+    const to = path.join(PAYLOAD_DIR, file);
+    if (fs.existsSync(from) && !fs.existsSync(to)) fs.copyFileSync(from, to);
+  }
+  fs.writeFileSync(INDEX_PATH, `${JSON.stringify(presets, null, 2)}\n`, "utf8");
 }
 
 function readIndex() {
@@ -67,7 +106,7 @@ app.use(express.json({ limit: "80mb" }));
 app.use("/api/saves/bin", express.raw({ type: "application/octet-stream", limit: "250mb" }));
 
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, writable: WRITABLE });
+  res.json({ ok: true, writable: WRITABLE, production: PROD });
 });
 
 app.get("/api/saves", (req, res) => {
@@ -227,7 +266,9 @@ if (PROD) {
 }
 
 ensureDirs();
+seedWritableFromPresets();
 app.listen(PORT, HOST, () => {
+  const role = PROD ? (WRITABLE ? "workshop site" : "public site") : "save server";
   const mode = WRITABLE ? "writable saves" : "read-only presets";
-  console.log(`evolv ${PROD ? "site" : "save server"} on http://${HOST}:${PORT} (${mode})`);
+  console.log(`evolv ${role} on http://${HOST}:${PORT} (${mode})`);
 });

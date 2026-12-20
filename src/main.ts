@@ -29,6 +29,7 @@ import { gestationProgress } from "./sim/reproduce";
 import {
   clampCamera,
   fitCamera,
+  minScale,
   screenToTile,
   screenToWorld,
   zoomAt,
@@ -754,10 +755,22 @@ function resetGeneCameraFit(): void {
   geneCamera = fitGeneCamera(geneViewW, geneViewH);
 }
 
+function squareViewSize(wrap: HTMLElement): number {
+  return Math.max(1, Math.floor(Math.min(wrap.clientWidth, wrap.clientHeight)));
+}
+
+function formatWorldZoom(scale: number): string {
+  if (scale >= 1 && Math.abs(scale - Math.round(scale)) < 1e-6) {
+    return `${Math.round(scale)} px/tile`;
+  }
+  if (scale >= 1) return `${scale.toFixed(2)} px/tile`;
+  return `${scale.toFixed(3)} px/tile`;
+}
+
 function resizeWorldCanvas(): void {
-  const rect = worldWrap.getBoundingClientRect();
-  viewW = Math.max(1, rect.width);
-  viewH = Math.max(1, rect.height);
+  const size = squareViewSize(worldWrap);
+  viewW = size;
+  viewH = size;
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.floor(viewW * dpr);
   canvas.height = Math.floor(viewH * dpr);
@@ -767,9 +780,9 @@ function resizeWorldCanvas(): void {
 }
 
 function resizeGeneCanvas(): void {
-  const rect = geneWrap.getBoundingClientRect();
-  geneViewW = Math.max(1, rect.width);
-  geneViewH = Math.max(1, rect.height);
+  const size = squareViewSize(geneWrap);
+  geneViewW = size;
+  geneViewH = size;
   geneDpr = Math.min(window.devicePixelRatio || 1, 2);
   genePlot.width = Math.floor(geneViewW * geneDpr);
   genePlot.height = Math.floor(geneViewH * geneDpr);
@@ -1024,7 +1037,7 @@ function render(): void {
           ? { x: brushWorld.x, y: brushWorld.y, radius: brushRadius }
           : null,
       );
-      statZoom.textContent = `${camera.scale} px/tile`;
+      statZoom.textContent = formatWorldZoom(camera.scale);
       renderHud({ fullInspect: true });
     } else {
       statZoom.textContent = "burn (display off)";
@@ -1752,6 +1765,7 @@ function currentViewport(): ViewportRect {
     viewH,
     state.world.width,
     state.world.height,
+    dpr,
   );
 }
 
@@ -1940,11 +1954,13 @@ worldSeedInput.addEventListener("keydown", (event) => {
 
 window.addEventListener("resize", () => {
   if (activeTab === "world") {
-    const prevMin = Math.max(
-      1,
-      Math.floor(Math.min(viewW / state.world.width, viewH / state.world.height)),
+    const prevMin = minScale(
+      viewW,
+      viewH,
+      state.world.width,
+      state.world.height,
     );
-    const wasFit = camera.scale === prevMin;
+    const wasFit = Math.abs(camera.scale - prevMin) <= Math.max(1e-6, prevMin * 1e-6);
     resizeWorldCanvas();
     if (wasFit) resetCameraFit();
   } else {

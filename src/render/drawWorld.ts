@@ -6,12 +6,19 @@ import { mapAtlas, type ViewportRect } from "./mapAtlas";
 export type { ViewportRect };
 export type HoverTile = { tx: number; ty: number };
 
+export function displayStride(scale: number, dpr: number): number {
+  const px = scale * dpr;
+  if (!(px > 0) || px >= 1) return 1;
+  return Math.max(1, Math.floor(1 / px));
+}
+
 export function computeViewportRect(
   camera: Camera,
   viewW: number,
   viewH: number,
   worldW: number,
   worldH: number,
+  dpr = 1,
 ): ViewportRect {
   const x0 = Math.max(0, Math.floor(-camera.offsetX / camera.scale));
   const y0 = Math.max(0, Math.floor(-camera.offsetY / camera.scale));
@@ -22,6 +29,7 @@ export function computeViewportRect(
     y: y0,
     w: Math.max(0, x1 - x0),
     h: Math.max(0, y1 - y0),
+    stride: displayStride(camera.scale, dpr),
   };
 }
 
@@ -102,21 +110,43 @@ export function drawWorld(
   brushPreview: BrushPreview | null = null,
 ): void {
   const { world } = state;
-  const vp = computeViewportRect(camera, viewW, viewH, world.width, world.height);
+  const vp = computeViewportRect(
+    camera,
+    viewW,
+    viewH,
+    world.width,
+    world.height,
+    dpr,
+  );
   mapAtlas.syncViewport(world, vp);
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, viewW * dpr, viewH * dpr);
-  ctx.imageSmoothingEnabled = false;
+  const integerZoom =
+    camera.scale >= 1 && Math.abs(camera.scale - Math.round(camera.scale)) < 1e-6;
+  ctx.imageSmoothingEnabled = camera.scale < 1;
 
-  // Snap to device pixels so tile edges stay uniform under any DPR.
-  const scale = Math.round(camera.scale * dpr);
-  const ox = Math.round(camera.offsetX * dpr);
-  const oy = Math.round(camera.offsetY * dpr);
+  // Snap integer zoom to device pixels; keep exact scale for fit and overview.
+  const scale = integerZoom
+    ? Math.max(1, Math.round(camera.scale * dpr))
+    : Math.max(1e-6, camera.scale * dpr);
+  const ox = integerZoom
+    ? Math.round(camera.offsetX * dpr)
+    : camera.offsetX * dpr;
+  const oy = integerZoom
+    ? Math.round(camera.offsetY * dpr)
+    : camera.offsetY * dpr;
   ctx.setTransform(scale, 0, 0, scale, ox, oy);
 
   if (vp.w > 0 && vp.h > 0) {
-    ctx.drawImage(mapAtlas.source, vp.x, vp.y, vp.w, vp.h);
+    const stride = Math.max(1, vp.stride | 0);
+    if (stride === 1) {
+      ctx.drawImage(mapAtlas.source, vp.x, vp.y, vp.w, vp.h);
+    } else {
+      const aw = Math.max(1, Math.ceil(vp.w / stride));
+      const ah = Math.max(1, Math.ceil(vp.h / stride));
+      ctx.drawImage(mapAtlas.source, 0, 0, aw, ah, vp.x, vp.y, vp.w, vp.h);
+    }
   }
 
   if (hoverTile && hoverCreatureId == null) {

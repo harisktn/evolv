@@ -1345,6 +1345,40 @@ impl Engine {
         }
     }
 
+    /// Sample foods from `[x0, x0+rw) × [y0, y0+rh)` every `stride` tiles.
+    /// Output is row-major `ceil(rw/stride) × ceil(rh/stride)`.
+    pub fn fill_foods_strided(
+        &self,
+        x0: u32,
+        y0: u32,
+        rw: u32,
+        rh: u32,
+        stride: u32,
+        out: &mut [f32],
+    ) {
+        let w = self.width as usize;
+        let h = self.height as usize;
+        let sx = (x0 as usize).min(w);
+        let sy = (y0 as usize).min(h);
+        let cw = (rw as usize).min(w - sx);
+        let ch = (rh as usize).min(h - sy);
+        let step = (stride as usize).max(1);
+        let ow = if cw == 0 { 0 } else { (cw + step - 1) / step };
+        let oh = if ch == 0 { 0 } else { (ch + step - 1) / step };
+        assert!(out.len() >= ow * oh);
+        for dy in 0..oh {
+            let ty = (sy + dy * step).min(h.saturating_sub(1));
+            let out_row = dy * ow;
+            let cy_base = (ty >> CHUNK_SHIFT) * self.chunks_x;
+            let ly = (ty & CHUNK_MASK) << CHUNK_SHIFT;
+            for dx in 0..ow {
+                let tx = (sx + dx * step).min(w.saturating_sub(1));
+                let idx = ((cy_base + (tx >> CHUNK_SHIFT)) << 8) | ly | (tx & CHUNK_MASK);
+                out[out_row + dx] = self.tile_food_val(self.tiles[idx]) as f32;
+            }
+        }
+    }
+
     /// Lightweight per-creature snapshot for render/UI (no brains).
     /// Stride 23: id,x,y,heading,energy,health,oxygen,alive,gestation,mateCost,
     /// lastSpeed,lastTurn,lastEat,lastGestate,lastSpike,r,g,b,mem0..3,age

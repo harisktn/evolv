@@ -2,7 +2,7 @@
 
 Browser artificial-life sim inspired by [evolv.io](https://evolv.io): neural-net creatures on a land/water/rock map, evolving through sexual reproduction with genetic distance barriers.
 
-The sim runs in each visitor’s browser (Rust → WASM). Production is one Node process that serves the built site and a few read-only preset saves.
+The sim runs in each visitor’s browser (Rust → WASM). Production is the same Node server started twice: a public read-only site, and a private writable workshop.
 
 ## Local development
 
@@ -21,15 +21,38 @@ Local saves stay in `server/data/` and are writable.
 
 ## Production
 
+Build once, then start the two Node processes:
+
 ```bash
 npm install
 npm run build
-npm start
+
+# public, read-only: http://127.0.0.1:4173/
+npm run start:public
+
+# private workshop, writable: http://127.0.0.1:4174/
+npm run start:workshop
 ```
 
-`npm start` serves `dist/` and read-only presets from `server/presets/`. It listens on `0.0.0.0` and `PORT` (default 4173). Visitors can play the sim and load **island**, **shattered lands**, and **horse**. They cannot write or delete server saves.
+`NODE_ENV=production` means “serve the built site from `dist/`”. `EVOLV_WRITABLE` chooses the save mode:
 
-The public site opens on the island map with horse creatures, land/water food regen 0.5, and lifespan 10000.
+| Command | Port | Writes | Save folder |
+|---|---|---|---|
+| `npm run start:public` | 4173 | rejected | `server/presets/` |
+| `npm run start:workshop` | 4174 | allowed | `server/data/` |
+
+The same thing without the npm shortcuts:
+
+```bash
+NODE_ENV=production EVOLV_WRITABLE=0 PORT=4173 node server/index.mjs
+NODE_ENV=production EVOLV_WRITABLE=1 PORT=4174 node server/index.mjs
+```
+
+Optional overrides: `HOST`, `PORT`, and `EVOLV_DATA_DIR` for the writable save folder.
+
+The public site opens on the island map with horse creatures, land/water food regen 0.5, and lifespan 10000. Visitors can load **island**, **shattered lands**, and **horse**. They cannot write or delete server saves.
+
+Keep the workshop process private. The save API still has no accounts, so anyone who can reach a writable server can create or delete saves. On a real host, put the public process on the public domain and keep the workshop on localhost, a private hostname, or behind a password at the reverse proxy.
 
 Preset maps are stored as gzipped binary. Rebuild them with `npm run pack-presets` if the local saves change.
 

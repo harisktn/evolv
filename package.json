@@ -10,7 +10,9 @@
     "wasm": "cd wasm && wasm-pack build --target web --out-dir ../src/wasm-pkg",
     "build": "tsc && vite build && node scripts/copy-presets.mjs",
     "preview": "vite preview",
-    "start": "NODE_ENV=production node server/index.mjs",
+    "start": "NODE_ENV=production EVOLV_WRITABLE=0 node server/index.mjs",
+    "start:public": "npm start",
+    "start:workshop": "NODE_ENV=production EVOLV_WRITABLE=1 PORT=4174 node server/index.mjs",
     "pack-presets": "node scripts/pack-presets.mjs"
   },
   "devDependencies": {

@@ -10,6 +10,8 @@ export type ViewportRect = {
   y: number;
   w: number;
   h: number;
+  /** Sample every N tiles when zoomed out below 1 device pixel per tile. */
+  stride: number;
 };
 
 function hslToRgb(h: number, s: number, l: number): [number, number, number] {
@@ -84,6 +86,7 @@ export class MapAtlas {
   private vy = -1;
   private vw = 0;
   private vh = 0;
+  private stride = 1;
 
   constructor() {
     if (typeof OffscreenCanvas !== "undefined") {
@@ -100,15 +103,19 @@ export class MapAtlas {
     return this.canvas as CanvasImageSource;
   }
 
-  /** Sync only the visible viewport tile rect from flat `world.kinds` / `world.foods`. */
+  /** Sync only the visible viewport from flat `world.kinds` / `world.foods`. */
   syncViewport(world: World, vp: ViewportRect): void {
-    const { x: vx, y: vy, w: vw, h: vh } = vp;
-    if (vw <= 0 || vh <= 0) return;
+    const { x: vx, y: vy, w: tileW, h: tileH } = vp;
+    if (tileW <= 0 || tileH <= 0) return;
+    const stride = Math.max(1, vp.stride | 0);
+    const vw = Math.max(1, Math.ceil(tileW / stride));
+    const vh = Math.max(1, Math.ceil(tileH / stride));
     const n = vw * vh;
 
     const resized =
       this.vw !== vw ||
       this.vh !== vh ||
+      this.stride !== stride ||
       !this.imageData ||
       !this.pixels ||
       !this.lastKind ||
@@ -118,6 +125,7 @@ export class MapAtlas {
     if (resized) {
       this.vw = vw;
       this.vh = vh;
+      this.stride = stride;
       this.canvas.width = vw;
       this.canvas.height = vh;
       this.imageData = this.ctx.createImageData(vw, vh);
@@ -135,15 +143,17 @@ export class MapAtlas {
     const pixels = this.pixels!;
     const lastKind = this.lastKind!;
     const lastFoodQ = this.lastFoodQ!;
-    const { width: worldW, kinds, foods } = world;
+    const { width: worldW, height: worldH, kinds, foods } = world;
     const foodScale = 255 / FOOD_MAX;
 
     if (moved) {
       for (let dy = 0; dy < vh; dy++) {
-        const srcRow = (vy + dy) * worldW + vx;
+        const ty = Math.min(worldH - 1, vy + dy * stride);
+        const srcRow = ty * worldW;
         const dstRow = dy * vw;
         for (let dx = 0; dx < vw; dx++) {
-          const si = srcRow + dx;
+          const tx = Math.min(worldW - 1, vx + dx * stride);
+          const si = srcRow + tx;
           const di = dstRow + dx;
           const k = kinds[si]!;
           const fq =
@@ -170,10 +180,12 @@ export class MapAtlas {
     let maxY = -1;
 
     for (let dy = 0; dy < vh; dy++) {
-      const srcRow = (vy + dy) * worldW + vx;
+      const ty = Math.min(worldH - 1, vy + dy * stride);
+      const srcRow = ty * worldW;
       const dstRow = dy * vw;
       for (let dx = 0; dx < vw; dx++) {
-        const si = srcRow + dx;
+        const tx = Math.min(worldW - 1, vx + dx * stride);
+        const si = srcRow + tx;
         const di = dstRow + dx;
         const k = kinds[si]!;
         const fq =

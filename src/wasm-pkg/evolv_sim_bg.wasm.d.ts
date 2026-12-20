@@ -7,6 +7,7 @@ export const engine_fill_brain_at: (a: number, b: number, c: number, d: number, 
 export const engine_fill_creatures: (a: number, b: number, c: number, d: any, e: number, f: number, g: any, h: number, i: number, j: any, k: number, l: number, m: any, n: number, o: number, p: any, q: number, r: number, s: any, t: number, u: number, v: any) => number;
 export const engine_fill_foods: (a: number, b: number, c: number, d: any) => void;
 export const engine_fill_foods_rect: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => void;
+export const engine_fill_foods_strided: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: any) => void;
 export const engine_fill_render: (a: number, b: number, c: number, d: any) => void;
 export const engine_fill_tiles: (a: number, b: number, c: number, d: any, e: number, f: number, g: any) => void;
 export const engine_generate_world: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
