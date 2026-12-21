@@ -50,8 +50,10 @@ import {
   invalidateWasmSim,
   isWasmMirrorStale,
   peekWasm,
+  refreshGenesWasm,
   syncWasmToState,
   tickWasmBatch,
+  type PackedGeneRefresh,
 } from "./sim/wasmBridge";
 import { simWorker } from "./sim/simWorkerClient";
 import { paintTerrain } from "./sim/paintMap";
@@ -987,14 +989,21 @@ function updateTileStats(): void {
   hoverFood.textContent = `${tile.food.toFixed(3)} (${foodPercent(tile.food).toFixed(1)}%)`;
 }
 
-function refreshGenePoints(): void {
-  genePoints = projectCreaturesByGenetics(state.creatures);
-  geneSnapshotTick = state.tick;
-  const nn = meanNearestGeneticDistance(state.creatures);
+function applyGeneRefresh(result: PackedGeneRefresh): void {
+  const points: GenePoint[] = new Array(result.count);
+  for (let i = 0; i < result.count; i++) {
+    points[i] = {
+      id: result.ids[i]!,
+      x: result.xy[i * 2]!,
+      y: result.xy[i * 2 + 1]!,
+    };
+  }
+  genePoints = points;
+  geneSnapshotTick = result.tick;
   geneNn.textContent =
-    nn == null
+    result.nn == null
       ? "—"
-      : `${nn.toFixed(3)} @ tick ${geneSnapshotTick}`;
+      : `${result.nn.toFixed(3)} @ tick ${geneSnapshotTick}`;
   if (activeTab === "genes" || geneViewW > 1) {
     geneCamera = fitGeneCamera(
       geneViewW,
@@ -1002,6 +1011,19 @@ function refreshGenePoints(): void {
       genePointsExtent(genePoints),
     );
   }
+}
+
+function refreshGenePoints(): void {
+  genePoints = projectCreaturesByGenetics(state.creatures);
+  geneSnapshotTick = state.tick;
+  const nn = meanNearestGeneticDistance(state.creatures);
+  applyGeneRefresh({
+    tick: state.tick,
+    count: genePoints.length,
+    ids: Uint32Array.from(genePoints.map((p) => p.id)),
+    xy: Float64Array.from(genePoints.flatMap((p) => [p.x, p.y])),
+    nn,
+  });
 }
 
 function clearGenePoints(): void {
@@ -1460,10 +1482,35 @@ stepBtn.addEventListener("click", () => {
   }
 });
 
+let geneRefreshInFlight = false;
+
 refreshGenesBtn.addEventListener("click", () => {
+  if (geneRefreshInFlight) return;
   void (async () => {
-    await ensureJsMirrorFresh();
-    refreshGenePoints();
+    geneRefreshInFlight = true;
+    refreshGenesBtn.disabled = true;
+    refreshGenesBtn.textContent = "Refreshing…";
+    try {
+      if (simWorker.available) {
+        const packed = await simWorker.refreshGenes(state);
+        if (packed) {
+          applyGeneRefresh(packed);
+          return;
+        }
+      }
+      const wasmOk = await ensureWasm();
+      const packed = wasmOk ? refreshGenesWasm(state) : null;
+      if (packed) {
+        applyGeneRefresh(packed);
+        return;
+      }
+      await ensureJsMirrorFresh();
+      refreshGenePoints();
+    } finally {
+      geneRefreshInFlight = false;
+      refreshGenesBtn.disabled = false;
+      refreshGenesBtn.textContent = "Refresh genes";
+    }
   })();
 });
 

@@ -631,3 +631,36 @@ export function tickWasmBatch(state: State, count: number): State | null {
 export function tickWasm(state: State): State | null {
   return tickWasmBatch(state, 1);
 }
+
+export type PackedGeneRefresh = {
+  tick: number;
+  count: number;
+  ids: Uint32Array;
+  xy: Float64Array;
+  nn: number | null;
+};
+
+/** PCA + nearest-neighbor gene stats from an already-loaded WASM engine. */
+export function refreshGenesFromEngine(eng: Engine): PackedGeneRefresh {
+  const cap = eng.creature_count();
+  const ids = new Uint32Array(cap);
+  const xy = new Float64Array(cap * 2);
+  const nnOut = new Float64Array(1);
+  const count = eng.refresh_genes(ids, xy, nnOut);
+  const nnRaw = nnOut[0]!;
+  return {
+    tick: eng.tick_count(),
+    count,
+    ids: ids.subarray(0, count),
+    xy: xy.subarray(0, count * 2),
+    nn: Number.isFinite(nnRaw) ? nnRaw : null,
+  };
+}
+
+/** Main-thread WASM gene refresh. Returns null if the engine is unavailable. */
+export function refreshGenesWasm(state: State): PackedGeneRefresh | null {
+  if (!engine) return null;
+  applyParamsToEngine(engine, worldParams);
+  ensureLoaded(state, engine);
+  return refreshGenesFromEngine(engine);
+}

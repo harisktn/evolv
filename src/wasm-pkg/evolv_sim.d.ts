@@ -33,6 +33,10 @@ export class Engine {
     generate_world(width: number, height: number, tile_size: number, seed: number, noise_scale: number, water_level: number, rock_level: number, octaves: number, food_richness: number): void;
     height(): number;
     /**
+     * Living creature count, used to size gene-refresh output buffers.
+     */
+    living_count(): number;
+    /**
      * Replace only creatures/tick/next_id (keeping the already-loaded/generated world tiles).
      */
     load_creatures(tick: number, next_id: number, count: number, scalars: Float64Array | number[], body: Float64Array | number[], w1: Float64Array | number[], w2: Float64Array | number[], mate_w1: Float64Array | number[], mate_w2: Float64Array | number[], mate_body: Float64Array | number[]): void;
@@ -43,6 +47,12 @@ export class Engine {
     mate_count(): number;
     constructor();
     next_id(): number;
+    /**
+     * PCA projection + mean nearest genetic distance for living creatures.
+     * Writes ids and xy for the living prefix and returns that living count.
+     * `nn_out[0]` is the mean nearest distance, or NaN if fewer than 2 living.
+     */
+    refresh_genes(ids: Uint32Array, xy: Float64Array, nn_out: Float64Array): number;
     set_params(land_regen: number, water_regen: number, water_oxygen_depletion: number, land_impedance: number, water_impedance: number, max_mate_distance: number, mate_cost_free_distance: number, mate_cost_at_max: number, lifespan: number): void;
     /**
      * Run many ticks inside WASM with no JS round-trips.
@@ -73,11 +83,13 @@ export interface InitOutput {
     readonly engine_fill_tiles: (a: number, b: number, c: number, d: any, e: number, f: number, g: any) => void;
     readonly engine_generate_world: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly engine_height: (a: number) => number;
+    readonly engine_living_count: (a: number) => number;
     readonly engine_load: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number, x: number, y: number) => void;
     readonly engine_load_creatures: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => void;
     readonly engine_mate_count: (a: number) => number;
     readonly engine_new: () => number;
     readonly engine_next_id: (a: number) => number;
+    readonly engine_refresh_genes: (a: number, b: number, c: number, d: any, e: number, f: number, g: any, h: number, i: number, j: any) => number;
     readonly engine_set_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly engine_tick: (a: number) => void;
     readonly engine_tick_batch: (a: number, b: number) => void;

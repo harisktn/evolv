@@ -4,6 +4,7 @@ import {
   applyParamsToEngine,
   dumpPackedFromEngine,
   packedTransferables,
+  refreshGenesFromEngine,
   RENDER_STRIDE,
   type LightSnapshot,
   type PackedCreatures,
@@ -58,7 +59,8 @@ export type WorkerInMsg =
     }
   | { type: "step"; gen: number; viewport?: TileRect }
   | { type: "syncLight"; reqId: number; gen: number; viewport?: TileRect }
-  | { type: "flushFull"; reqId: number; gen: number };
+  | { type: "flushFull"; reqId: number; gen: number }
+  | { type: "refreshGenes"; reqId: number; gen: number };
 
 export type WorkerOutMsg =
   | {
@@ -98,6 +100,16 @@ export type WorkerOutMsg =
       gen: number;
       reqId: number;
       packed: PackedState;
+    }
+  | {
+      type: "genes";
+      gen: number;
+      reqId: number;
+      tick: number;
+      count: number;
+      ids: Uint32Array;
+      xy: Float64Array;
+      nn: number | null;
     };
 
 const workerSelf = globalThis as unknown as {
@@ -553,6 +565,27 @@ workerSelf.onmessage = async (ev: MessageEvent<WorkerInMsg>) => {
     workerSelf.postMessage(
       { type: "full", gen: currentGen, reqId: msg.reqId, packed },
       packedTransferables(packed),
+    );
+    return;
+  }
+
+  if (msg.type === "refreshGenes") {
+    if (!loaded || msg.gen !== currentGen) return;
+    const genes = refreshGenesFromEngine(engine);
+    const ids = new Uint32Array(genes.ids);
+    const xy = new Float64Array(genes.xy);
+    workerSelf.postMessage(
+      {
+        type: "genes",
+        gen: currentGen,
+        reqId: msg.reqId,
+        tick: genes.tick,
+        count: genes.count,
+        ids,
+        xy,
+        nn: genes.nn,
+      },
+      [ids.buffer, xy.buffer],
     );
   }
 };

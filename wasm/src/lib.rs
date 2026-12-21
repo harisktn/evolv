@@ -562,6 +562,84 @@ fn genetic_distance(a: &Brain, b: &Brain) -> f64 {
     ((s4 / TOTAL_WEIGHTS_X2) as f64).min(1.0)
 }
 
+const GENE_DIM: usize = W1_LEN + W2_LEN;
+
+fn fill_gene_vector(brain: &Brain, out: &mut [f64]) {
+    debug_assert_eq!(out.len(), GENE_DIM);
+    for j in 0..HIDDEN_COUNT {
+        let src = j * INPUT_COUNT;
+        let dst = j * (INPUT_COUNT + 1);
+        for i in 0..INPUT_COUNT {
+            out[dst + i] = brain.w1[src + i] as f64;
+        }
+        out[dst + INPUT_COUNT] = brain.b1[j] as f64;
+    }
+    for k in 0..OUTPUT_COUNT {
+        let src = k * HIDDEN_COUNT;
+        let dst = W1_LEN + k * (HIDDEN_COUNT + 1);
+        for j in 0..HIDDEN_COUNT {
+            out[dst + j] = brain.w2[src + j] as f64;
+        }
+        out[dst + HIDDEN_COUNT] = brain.b2[k] as f64;
+    }
+}
+
+fn gene_dot(a: &[f64], b: &[f64]) -> f64 {
+    let mut s = 0.0;
+    for i in 0..a.len() {
+        s += a[i] * b[i];
+    }
+    s
+}
+
+fn gene_norm(v: &[f64]) -> f64 {
+    let n = gene_dot(v, v).sqrt();
+    if n == 0.0 {
+        1.0
+    } else {
+        n
+    }
+}
+
+fn power_iteration(centered: &[f64], n: usize, dim: usize, orthogonal_to: Option<&[f64]>) -> Vec<f64> {
+    let mut v = vec![0.0; dim];
+    for i in 0..dim {
+        v[i] = ((i as f64) * 12.9898).sin() * 0.5 + 0.5;
+    }
+    if let Some(axis) = orthogonal_to {
+        let proj = gene_dot(&v, axis);
+        for i in 0..dim {
+            v[i] -= proj * axis[i];
+        }
+    }
+    let mut nrm = gene_norm(&v);
+    for x in &mut v {
+        *x /= nrm;
+    }
+
+    for _ in 0..12 {
+        let mut w = vec![0.0; dim];
+        for row in 0..n {
+            let x = &centered[row * dim..(row + 1) * dim];
+            let coeff = gene_dot(x, &v);
+            for i in 0..dim {
+                w[i] += coeff * x[i];
+            }
+        }
+        if let Some(axis) = orthogonal_to {
+            let proj = gene_dot(&w, axis);
+            for i in 0..dim {
+                w[i] -= proj * axis[i];
+            }
+        }
+        nrm = gene_norm(&w);
+        for i in 0..dim {
+            v[i] = w[i] / nrm;
+        }
+    }
+    v
+}
+
 /// Returns Some(dist) if dist <= max_d, else None (early-outs on uncached pairs).
 fn genetic_distance_bounded(a: &Brain, b: &Brain, max_d: f64) -> Option<f64> {
     if max_d >= 1.0 {
@@ -1591,6 +1669,133 @@ impl Engine {
         for _ in 0..n {
             self.tick();
         }
+    }
+
+    /// Living creature count, used to size gene-refresh output buffers.
+    pub fn living_count(&self) -> u32 {
+        self.creatures.iter().filter(|c| c.alive).count() as u32
+    }
+
+    /// PCA projection + mean nearest genetic distance for living creatures.
+    /// Writes ids and xy for the living prefix and returns that living count.
+    /// `nn_out[0]` is the mean nearest distance, or NaN if fewer than 2 living.
+    pub fn refresh_genes(&self, ids: &mut [u32], xy: &mut [f64], nn_out: &mut [f64]) -> u32 {
+        assert!(!nn_out.is_empty());
+        let mut living_idx: Vec<usize> = Vec::new();
+        for (i, c) in self.creatures.iter().enumerate() {
+            if c.alive {
+                living_idx.push(i);
+            }
+        }
+        let n = living_idx.len();
+        assert!(ids.len() >= n);
+        assert!(xy.len() >= n * 2);
+
+        if n == 0 {
+            nn_out[0] = f64::NAN;
+            return 0;
+        }
+
+        for (k, &idx) in living_idx.iter().enumerate() {
+            ids[k] = self.creatures[idx].id;
+        }
+
+        if n == 1 {
+            xy[0] = 0.0;
+            xy[1] = 0.0;
+            nn_out[0] = f64::NAN;
+            return 1;
+        }
+
+        let dim = GENE_DIM;
+        let mut vectors = vec![0.0; n * dim];
+        for (k, &idx) in living_idx.iter().enumerate() {
+            fill_gene_vector(&self.brains[idx], &mut vectors[k * dim..(k + 1) * dim]);
+        }
+
+        let mut mean = vec![0.0; dim];
+        for k in 0..n {
+            let v = &vectors[k * dim..(k + 1) * dim];
+            for i in 0..dim {
+                mean[i] += v[i];
+            }
+        }
+        let inv_n = 1.0 / n as f64;
+        for x in &mut mean {
+            *x *= inv_n;
+        }
+
+        let mut centered = vec![0.0; n * dim];
+        for k in 0..n {
+            for i in 0..dim {
+                centered[k * dim + i] = vectors[k * dim + i] - mean[i];
+            }
+        }
+
+        let pc1 = power_iteration(&centered, n, dim, None);
+        let pc2 = power_iteration(&centered, n, dim, Some(&pc1));
+
+        for k in 0..n {
+            let v = &centered[k * dim..(k + 1) * dim];
+            xy[k * 2] = gene_dot(v, &pc1);
+            xy[k * 2 + 1] = gene_dot(v, &pc2);
+        }
+
+        let total_pairs = n * (n - 1) / 2;
+        let n_pairs_target = total_pairs.min(2500);
+        let stride = (total_pairs / n_pairs_target.max(1)).max(1);
+        let mut sum_euclid = 0.0;
+        let mut sum_gene = 0.0;
+        let mut pairs = 0usize;
+        let mut seen = 0usize;
+        for i in 0..n {
+            for j in (i + 1)..n {
+                if seen % stride != 0 {
+                    seen += 1;
+                    continue;
+                }
+                seen += 1;
+                let dx = xy[i * 2] - xy[j * 2];
+                let dy = xy[i * 2 + 1] - xy[j * 2 + 1];
+                sum_euclid += (dx * dx + dy * dy).sqrt();
+                sum_gene += genetic_distance(
+                    &self.brains[living_idx[i]],
+                    &self.brains[living_idx[j]],
+                );
+                pairs += 1;
+            }
+        }
+        let calib = if pairs > 0 && sum_euclid > 1e-12 {
+            sum_gene / sum_euclid
+        } else {
+            1.0
+        };
+        for k in 0..n {
+            xy[k * 2] *= calib;
+            xy[k * 2 + 1] *= calib;
+        }
+
+        let mut best = vec![f64::INFINITY; n];
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let d = genetic_distance(
+                    &self.brains[living_idx[i]],
+                    &self.brains[living_idx[j]],
+                );
+                if d < best[i] {
+                    best[i] = d;
+                }
+                if d < best[j] {
+                    best[j] = d;
+                }
+            }
+        }
+        let mut total = 0.0;
+        for d in best {
+            total += d;
+        }
+        nn_out[0] = total / n as f64;
+        n as u32
     }
 }
 

@@ -11,6 +11,7 @@ import {
   packState,
   unpackPackedState,
   type LightSnapshot,
+  type PackedGeneRefresh,
   type PackedState,
   type TileRect,
 } from "./wasmBridge";
@@ -30,6 +31,11 @@ type PendingLight = {
 type PendingFull = {
   gen: number;
   resolve: (packed: PackedState | null) => void;
+};
+
+type PendingGenes = {
+  gen: number;
+  resolve: (genes: PackedGeneRefresh | null) => void;
 };
 
 type PendingGenerated = {
@@ -58,6 +64,7 @@ export class SimWorkerClient {
   private nextReqId = 1;
   private pendingLight = new Map<number, PendingLight>();
   private pendingFull = new Map<number, PendingFull>();
+  private pendingGenes = new Map<number, PendingGenes>();
   private pendingGenerated = new Map<number, PendingGenerated>();
 
   private latestStats: WorkerStats | null = null;
@@ -189,6 +196,21 @@ export class SimWorkerClient {
         this.pendingFull.delete(msg.reqId);
         pending.resolve(msg.packed);
       }
+      return;
+    }
+
+    if (msg.type === "genes") {
+      const pending = this.pendingGenes.get(msg.reqId);
+      if (pending) {
+        this.pendingGenes.delete(msg.reqId);
+        pending.resolve({
+          tick: msg.tick,
+          count: msg.count,
+          ids: msg.ids,
+          xy: msg.xy,
+          nn: msg.nn,
+        });
+      }
     }
   };
 
@@ -203,6 +225,8 @@ export class SimWorkerClient {
     this.pendingLight.clear();
     for (const p of this.pendingFull.values()) p.resolve(null);
     this.pendingFull.clear();
+    for (const p of this.pendingGenes.values()) p.resolve(null);
+    this.pendingGenes.clear();
     for (const p of this.pendingGenerated.values()) p.resolve(null);
     this.pendingGenerated.clear();
   }
@@ -385,6 +409,18 @@ export class SimWorkerClient {
     });
     if (!packed) return state;
     return unpackPackedState(packed, this.w1Len, this.w2Len);
+  }
+
+  /** PCA relatedness snapshot computed inside the worker WASM engine. */
+  async refreshGenes(state: State): Promise<PackedGeneRefresh | null> {
+    if (!this.available) return null;
+    this.ensureLoaded(state);
+    if (this.loadedGen !== this.gen) return null;
+    const reqId = this.nextReqId++;
+    return await new Promise<PackedGeneRefresh | null>((resolve) => {
+      this.pendingGenes.set(reqId, { gen: this.gen, resolve });
+      this.post({ type: "refreshGenes", reqId, gen: this.gen });
+    });
   }
 }
 
