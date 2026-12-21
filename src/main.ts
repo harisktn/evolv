@@ -19,7 +19,14 @@ import {
   encodeBinaryMap,
   encodeBinaryState,
   serializeCreatureSave,
+  type SavePayload,
 } from "./save/serialize";
+import {
+  bytesBlob,
+  downloadBlob,
+  localSaveFilename,
+  readLocalSaveFile,
+} from "./save/localFiles";
 import {
   effectiveStat,
   maxHealthCapacity,
@@ -350,6 +357,17 @@ app.innerHTML = `
           <button type="button" id="refresh-saves-btn">Refresh</button>
         </div>
         <ul class="save-list" id="save-list"></ul>
+        <h3>Local files</h3>
+        <p class="hint">Download or upload maps, creatures, and full states on this computer. Nothing is sent to the server.</p>
+        <div class="controls">
+          <button type="button" id="download-map-btn">Download map</button>
+          <button type="button" id="download-creature-btn">Download creature</button>
+          <button type="button" id="download-state-btn">Download state</button>
+        </div>
+        <div class="controls">
+          <button type="button" id="upload-save-btn">Upload file</button>
+          <input id="upload-save-input" type="file" accept=".json,.gz,.bin.gz,application/json,application/gzip" hidden />
+        </div>
         <p class="hint" id="save-status">—</p>
       </div>
     </details>
@@ -467,6 +485,13 @@ const saveListEl = document.querySelector<HTMLUListElement>("#save-list")!;
 const saveStatusEl = document.querySelector<HTMLElement>("#save-status")!;
 const saveHintEl = document.querySelector<HTMLElement>("#save-hint")!;
 const saveCreateEl = document.querySelector<HTMLElement>("#save-create")!;
+const downloadMapBtn = document.querySelector<HTMLButtonElement>("#download-map-btn")!;
+const downloadCreatureBtn =
+  document.querySelector<HTMLButtonElement>("#download-creature-btn")!;
+const downloadStateBtn =
+  document.querySelector<HTMLButtonElement>("#download-state-btn")!;
+const uploadSaveBtn = document.querySelector<HTMLButtonElement>("#upload-save-btn")!;
+const uploadSaveInput = document.querySelector<HTMLInputElement>("#upload-save-input")!;
 let savesWritable = true;
 
 type EditTool = "land" | "water" | "rock" | "add" | "erase";
@@ -1709,8 +1734,8 @@ async function refreshSaveList(): Promise<void> {
 function applySaveWriteUi(): void {
   saveCreateEl.hidden = !savesWritable;
   saveHintEl.textContent = savesWritable
-    ? "Shared JSON files on the server. No accounts yet."
-    : "Built-in maps and creatures. Load one to try it.";
+    ? "Shared JSON files on the server. No accounts yet. Local files stay on this computer."
+    : "Built-in maps and creatures. Load one to try it, or use local files below.";
 }
 
 async function startWebsiteWorld(): Promise<void> {
@@ -1788,6 +1813,13 @@ function renderSaveList(items: SaveMeta[]): void {
       void loadSaveById(item.id);
     });
     actions.append(loadBtn);
+    const downloadBtn = document.createElement("button");
+    downloadBtn.type = "button";
+    downloadBtn.textContent = "Download";
+    downloadBtn.addEventListener("click", () => {
+      void downloadListedSave(item);
+    });
+    actions.append(downloadBtn);
     if (savesWritable) {
       const delBtn = document.createElement("button");
       delBtn.type = "button";
@@ -1926,74 +1958,191 @@ async function saveStateToServer(): Promise<void> {
   }
 }
 
+function applySavePayload(payload: SavePayload, name: string): void {
+  if (payload.kind === "map") {
+    state = {
+      ...state,
+      world: {
+        width: payload.world.width,
+        height: payload.world.height,
+        tileSize: payload.world.tileSize,
+        kinds: new Uint8Array(payload.world.kinds),
+        foods: new Float32Array(payload.world.foods),
+      },
+    };
+    invalidateMapAtlas();
+    invalidateSim();
+    mapSize = payload.world.width;
+    syncGenControlsFromVars();
+    selectedCreatureIds = new Set();
+    clearGenePoints();
+    resetCameraFit();
+    setSaveStatus(`Loaded map “${name}” (creatures kept)`);
+    return;
+  }
+  if (payload.kind === "creature") {
+    savedCreature = deserializeCreatureSave(payload);
+    addSource = "saved";
+    syncMapEditorUi();
+    setSaveStatus(
+      `Loaded creature “${name}” into brush template (#${savedCreature.sourceId})`,
+    );
+    return;
+  }
+  if (payload.kind === "state") {
+    state = deserializeState(payload);
+    invalidateMapAtlas();
+    Object.assign(worldParams, payload.worldParams);
+    const savedLifespan = payload.worldParams?.lifespan;
+    worldParams.lifespan =
+      Number.isFinite(savedLifespan) && savedLifespan >= 0 ? savedLifespan : 0;
+    simWorker.setParams(worldParams);
+    worldSeed = payload.gen.worldSeed;
+    worldSeedKnown = true;
+    mapSize = payload.gen.mapSize;
+    noiseScale = payload.gen.noiseScale;
+    waterLevel = payload.gen.waterLevel;
+    rockLevel = payload.gen.rockLevel;
+    octaves = payload.gen.octaves;
+    foodRichness = payload.gen.foodRichness;
+    syncGenControlsFromVars();
+    syncWorldParamSlidersFromState();
+    running = false;
+    accMs = 0;
+    invalidateSim();
+    pushWorkerConfig();
+    selectedCreatureIds = new Set();
+    hoverCreatureId = null;
+    hoverTile = null;
+    clearGenePoints();
+    resetCameraFit();
+    resetGeneCameraFit();
+    setSaveStatus(
+      `Loaded state “${name}” @ tick ${state.tick} (${state.creatures.length} creatures)`,
+    );
+  }
+}
+
 async function loadSaveById(id: string): Promise<void> {
   try {
     const record = await getSave(id);
-    const payload = record.payload;
-    if (payload.kind === "map") {
-      state = {
-        ...state,
-        world: {
-          width: payload.world.width,
-          height: payload.world.height,
-          tileSize: payload.world.tileSize,
-          kinds: new Uint8Array(payload.world.kinds),
-          foods: new Float32Array(payload.world.foods),
-        },
-      };
-      invalidateMapAtlas();
-      invalidateSim();
-      mapSize = payload.world.width;
-      syncGenControlsFromVars();
-      selectedCreatureIds = new Set();
-      clearGenePoints();
-      resetCameraFit();
-      setSaveStatus(`Loaded map “${record.name}” (creatures kept)`);
-      return;
-    }
-    if (payload.kind === "creature") {
-      savedCreature = deserializeCreatureSave(payload);
-      addSource = "saved";
-      syncMapEditorUi();
-      setSaveStatus(
-        `Loaded creature “${record.name}” into brush template (#${savedCreature.sourceId})`,
-      );
-      return;
-    }
-    if (payload.kind === "state") {
-      state = deserializeState(payload);
-      invalidateMapAtlas();
-      Object.assign(worldParams, payload.worldParams);
-      const savedLifespan = payload.worldParams?.lifespan;
-      worldParams.lifespan =
-        Number.isFinite(savedLifespan) && savedLifespan >= 0 ? savedLifespan : 0;
-      simWorker.setParams(worldParams);
-      worldSeed = payload.gen.worldSeed;
-      worldSeedKnown = true;
-      mapSize = payload.gen.mapSize;
-      noiseScale = payload.gen.noiseScale;
-      waterLevel = payload.gen.waterLevel;
-      rockLevel = payload.gen.rockLevel;
-      octaves = payload.gen.octaves;
-      foodRichness = payload.gen.foodRichness;
-      syncGenControlsFromVars();
-      syncWorldParamSlidersFromState();
-      running = false;
-      accMs = 0;
-      invalidateSim();
-      pushWorkerConfig();
-      selectedCreatureIds = new Set();
-      hoverCreatureId = null;
-      hoverTile = null;
-      clearGenePoints();
-      resetCameraFit();
-      resetGeneCameraFit();
-      setSaveStatus(
-        `Loaded state “${record.name}” @ tick ${state.tick} (${state.creatures.length} creatures)`,
-      );
-    }
+    applySavePayload(record.payload, record.name);
   } catch (err) {
     setSaveStatus(`Load failed: ${String(err)}`);
+  }
+}
+
+async function currentCreatureTemplate() {
+  await ensureJsMirrorFresh();
+  if (savedCreature) return savedCreature;
+  const focus = focusCreature();
+  if (!focus) return null;
+  const creature = state.creatures.find((c) => c.id === focus.id && c.alive);
+  if (!creature) return null;
+  return saveCreatureTemplate(creature);
+}
+
+async function downloadCurrentMap(): Promise<void> {
+  try {
+    setSaveStatus("Preparing map download…");
+    await ensureJsMirrorFresh(true);
+    const gz = await encodeBinaryMap(state.world);
+    downloadBlob(
+      localSaveFilename("map", saveNameInput.value),
+      bytesBlob(gz, "application/gzip"),
+    );
+    setSaveStatus("Downloaded map to this computer");
+  } catch (err) {
+    setSaveStatus(`Download map failed: ${String(err)}`);
+  }
+}
+
+async function downloadCurrentCreature(): Promise<void> {
+  try {
+    const template = await currentCreatureTemplate();
+    if (!template) {
+      setSaveStatus("Select a creature (or set brush template) first");
+      return;
+    }
+    const json = `${JSON.stringify(serializeCreatureSave(template), null, 2)}\n`;
+    downloadBlob(
+      localSaveFilename("creature", saveNameInput.value),
+      new Blob([json], { type: "application/json" }),
+    );
+    setSaveStatus("Downloaded creature to this computer");
+  } catch (err) {
+    setSaveStatus(`Download creature failed: ${String(err)}`);
+  }
+}
+
+async function downloadCurrentState(): Promise<void> {
+  try {
+    setSaveStatus("Preparing state download…");
+    await ensureJsStateFull();
+    const gz = await encodeBinaryState({
+      state,
+      worldParams: { ...worldParams },
+      gen: {
+        worldSeed,
+        mapSize,
+        noiseScale,
+        waterLevel,
+        rockLevel,
+        octaves,
+        foodRichness,
+      },
+    });
+    downloadBlob(
+      localSaveFilename("state", saveNameInput.value),
+      bytesBlob(gz, "application/gzip"),
+    );
+    setSaveStatus("Downloaded state to this computer");
+  } catch (err) {
+    setSaveStatus(`Download state failed: ${String(err)}`);
+  }
+}
+
+async function downloadListedSave(item: SaveMeta): Promise<void> {
+  try {
+    setSaveStatus(`Preparing “${item.name}” download…`);
+    const record = await getSave(item.id);
+    const payload = record.payload;
+    if (payload.kind === "creature") {
+      const json = `${JSON.stringify(payload, null, 2)}\n`;
+      downloadBlob(
+        localSaveFilename("creature", record.name),
+        new Blob([json], { type: "application/json" }),
+      );
+    } else if (payload.kind === "map") {
+      const gz = await encodeBinaryMap(payload.world);
+      downloadBlob(
+        localSaveFilename("map", record.name),
+        bytesBlob(gz, "application/gzip"),
+      );
+    } else {
+      const gz = await encodeBinaryState({
+        state: deserializeState(payload),
+        worldParams: payload.worldParams,
+        gen: payload.gen,
+      });
+      downloadBlob(
+        localSaveFilename("state", record.name),
+        bytesBlob(gz, "application/gzip"),
+      );
+    }
+    setSaveStatus(`Downloaded “${record.name}” to this computer`);
+  } catch (err) {
+    setSaveStatus(`Download failed: ${String(err)}`);
+  }
+}
+
+async function uploadLocalSaveFile(file: File): Promise<void> {
+  try {
+    setSaveStatus(`Reading ${file.name}…`);
+    const payload = await readLocalSaveFile(file);
+    applySavePayload(payload, file.name);
+  } catch (err) {
+    setSaveStatus(`Upload failed: ${String(err)}`);
   }
 }
 
@@ -2008,6 +2157,23 @@ saveStateBtn.addEventListener("click", () => {
 });
 refreshSavesBtn.addEventListener("click", () => {
   void refreshSaveList();
+});
+downloadMapBtn.addEventListener("click", () => {
+  void downloadCurrentMap();
+});
+downloadCreatureBtn.addEventListener("click", () => {
+  void downloadCurrentCreature();
+});
+downloadStateBtn.addEventListener("click", () => {
+  void downloadCurrentState();
+});
+uploadSaveBtn.addEventListener("click", () => {
+  uploadSaveInput.value = "";
+  uploadSaveInput.click();
+});
+uploadSaveInput.addEventListener("change", () => {
+  const file = uploadSaveInput.files?.[0];
+  if (file) void uploadLocalSaveFile(file);
 });
 saveTypeFilter.addEventListener("change", () => {
   void refreshSaveList();
