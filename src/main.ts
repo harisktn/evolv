@@ -98,7 +98,7 @@ app.innerHTML = `
   <section class="stage">
     <header>
       <div class="title-row">
-        <h1>evolv</h1>
+        <h1>evoil</h1>
         <div class="tabs" role="tablist">
           <button type="button" class="tab active" data-tab="world" role="tab">World</button>
           <button type="button" class="tab" data-tab="genes" role="tab">Relatedness</button>
