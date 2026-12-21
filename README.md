@@ -50,7 +50,7 @@ NODE_ENV=production EVOLV_WRITABLE=1 PORT=4174 node server/index.mjs
 
 Optional overrides: `HOST`, `PORT`, and `EVOLV_DATA_DIR` for the writable save folder.
 
-The public site opens on the empty island map, with land/water food regen 0.5 and lifespan 10000. Reset populates the current map with 180 creatures spread across land. Visitors can load **island**, **shattered lands**, and **horse**. They cannot write or delete server saves. Anyone can download or upload maps, creatures, and full states as local files.
+The public site opens on the empty island map, with land/water food regen 0.5 and lifespan 10000. Reset populates the current map with 180 creatures spread across land. Visitors can load **island**, **shattered lands**, and **horse**. They cannot write or delete server saves. Anyone can download or upload maps, creatures, and full states as local files, and upload a PNG map that is converted to land and water.
 
 Keep the workshop process private. The save API still has no accounts, so anyone who can reach a writable server can create or delete saves. On a real host, put the public process on the public domain and keep the workshop on localhost, a private hostname, or behind a password at the reverse proxy.
 
@@ -67,6 +67,7 @@ Preset maps are stored as gzipped binary. Rebuild them with `npm run pack-preset
 - **Reset** — respawn 180 creatures spread across the current map; does not re-roll terrain
 - **Map editor** — paint land/water/rock, brush add/erase life (Space-drag still pans)
 - **Local files** — download or upload a map, creature, or full state on this computer
+- **Upload PNG map** — turn a PNG (or JPEG/WebP) map into land and water from its coastlines and colors
 
 ## Simulation (short)
 

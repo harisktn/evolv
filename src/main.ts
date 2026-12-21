@@ -27,6 +27,7 @@ import {
   localSaveFilename,
   readLocalSaveFile,
 } from "./save/localFiles";
+import { isImageMapFile, worldFromPngFile } from "./save/pngMap";
 import {
   effectiveStat,
   maxHealthCapacity,
@@ -366,8 +367,11 @@ app.innerHTML = `
         </div>
         <div class="controls">
           <button type="button" id="upload-save-btn">Upload file</button>
-          <input id="upload-save-input" type="file" accept=".json,.gz,.bin.gz,application/json,application/gzip" hidden />
+          <button type="button" id="upload-png-map-btn">Upload PNG map</button>
+          <input id="upload-save-input" type="file" accept=".json,.gz,.bin.gz,application/json,application/gzip,.png,image/png,.jpg,.jpeg,.webp,image/jpeg,image/webp" hidden />
+          <input id="upload-png-map-input" type="file" accept=".png,image/png,.jpg,.jpeg,image/jpeg,.webp,image/webp" hidden />
         </div>
+        <p class="hint">A PNG world map becomes land and water from its coastlines and colors.</p>
         <p class="hint" id="save-status">—</p>
       </div>
     </details>
@@ -492,6 +496,10 @@ const downloadStateBtn =
   document.querySelector<HTMLButtonElement>("#download-state-btn")!;
 const uploadSaveBtn = document.querySelector<HTMLButtonElement>("#upload-save-btn")!;
 const uploadSaveInput = document.querySelector<HTMLInputElement>("#upload-save-input")!;
+const uploadPngMapBtn =
+  document.querySelector<HTMLButtonElement>("#upload-png-map-btn")!;
+const uploadPngMapInput =
+  document.querySelector<HTMLInputElement>("#upload-png-map-input")!;
 let savesWritable = true;
 
 type EditTool = "land" | "water" | "rock" | "add" | "erase";
@@ -2136,7 +2144,24 @@ async function downloadListedSave(item: SaveMeta): Promise<void> {
   }
 }
 
+async function uploadPngMapFile(file: File): Promise<void> {
+  try {
+    setSaveStatus(`Reading map image ${file.name}…`);
+    const world = await worldFromPngFile(file);
+    applySavePayload({ version: 2, kind: "map", world }, file.name);
+    setSaveStatus(
+      `Loaded PNG map “${file.name}” as ${world.width}×${world.height} land/water (creatures kept)`,
+    );
+  } catch (err) {
+    setSaveStatus(`PNG map upload failed: ${String(err)}`);
+  }
+}
+
 async function uploadLocalSaveFile(file: File): Promise<void> {
+  if (isImageMapFile(file)) {
+    await uploadPngMapFile(file);
+    return;
+  }
   try {
     setSaveStatus(`Reading ${file.name}…`);
     const payload = await readLocalSaveFile(file);
@@ -2174,6 +2199,14 @@ uploadSaveBtn.addEventListener("click", () => {
 uploadSaveInput.addEventListener("change", () => {
   const file = uploadSaveInput.files?.[0];
   if (file) void uploadLocalSaveFile(file);
+});
+uploadPngMapBtn.addEventListener("click", () => {
+  uploadPngMapInput.value = "";
+  uploadPngMapInput.click();
+});
+uploadPngMapInput.addEventListener("change", () => {
+  const file = uploadPngMapInput.files?.[0];
+  if (file) void uploadPngMapFile(file);
 });
 saveTypeFilter.addEventListener("change", () => {
   void refreshSaveList();
