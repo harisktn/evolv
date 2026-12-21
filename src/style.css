@@ -434,3 +434,59 @@ button.primary {
   flex-wrap: wrap;
   gap: 0.3rem;
 }
+
+#png-crop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(8, 10, 7, 0.72);
+}
+
+#png-crop-overlay[hidden] {
+  display: none;
+}
+
+.png-crop-dialog {
+  width: min(760px, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.png-crop-dialog h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.png-crop-stage {
+  width: 100%;
+  background: #0d100b;
+  border: 1px solid var(--line);
+}
+
+#png-crop-canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+#png-crop-side-input {
+  width: 100%;
+  background: #12150f;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 0.35rem 0.5rem;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}

@@ -73,7 +73,7 @@ const ROCK_PIXEL = packRgba(96, 94, 90);
 /**
  * Viewport-sized pixel atlas (1 pixel per visible tile).
  * Only allocates/uploads the tiles currently inside the camera viewport,
- * keeping 5000×5000 worlds fast and tiny in GPU/CPU memory.
+ * keeping large worlds fast and tiny in GPU/CPU memory.
  */
 export class MapAtlas {
   private canvas: OffscreenCanvas | HTMLCanvasElement;

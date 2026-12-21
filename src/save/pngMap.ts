@@ -5,14 +5,20 @@ import {
   type World,
 } from "../state/types";
 
-const MAX_MAP_SIDE = 1000;
-const MIN_MAP_SIDE = 25;
-const MAX_ANALYZE_SIDE = 2000;
+export const PNG_MAP_MAX_SIDE = 10000;
+export const PNG_MAP_MIN_SIDE = 25;
+export const PNG_MAP_DEFAULT_SIDE = 1000;
+const MAX_ANALYZE_SIDE = 4096;
 const LAND_FOOD = 0.28 * FOOD_MAX;
 const WATER_FOOD = 0.18 * FOOD_MAX;
 
 type Rgb = { r: number; g: number; b: number };
-type Box = { x: number; y: number; w: number; h: number };
+export type PngMapCrop = { x: number; y: number; w: number; h: number };
+export type PngMapConvertOptions = {
+  crop?: PngMapCrop;
+  longestSide?: number;
+};
+type Box = PngMapCrop;
 
 function pixelAt(data: Uint8ClampedArray, i: number): Rgb {
   const o = i * 4;
@@ -80,28 +86,28 @@ function cropBox(
   const maxCrop = Math.max(4, Math.round(Math.min(width, height) * 0.08));
 
   let top = 0;
-  while (top < maxCrop && top < height - MIN_MAP_SIDE) {
+  while (top < maxCrop && top < height - PNG_MAP_MIN_SIDE) {
     let frameCount = 0;
     for (let x = 0; x < width; x++) if (isFrame(x, top)) frameCount++;
     if (frameCount < width * 0.92) break;
     top++;
   }
   let bottom = height - 1;
-  while (height - 1 - bottom < maxCrop && bottom > top + MIN_MAP_SIDE) {
+  while (height - 1 - bottom < maxCrop && bottom > top + PNG_MAP_MIN_SIDE) {
     let frameCount = 0;
     for (let x = 0; x < width; x++) if (isFrame(x, bottom)) frameCount++;
     if (frameCount < width * 0.92) break;
     bottom--;
   }
   let left = 0;
-  while (left < maxCrop && left < width - MIN_MAP_SIDE) {
+  while (left < maxCrop && left < width - PNG_MAP_MIN_SIDE) {
     let frameCount = 0;
     for (let y = top; y <= bottom; y++) if (isFrame(left, y)) frameCount++;
     if (frameCount < (bottom - top + 1) * 0.92) break;
     left++;
   }
   let right = width - 1;
-  while (width - 1 - right < maxCrop && right > left + MIN_MAP_SIDE) {
+  while (width - 1 - right < maxCrop && right > left + PNG_MAP_MIN_SIDE) {
     let frameCount = 0;
     for (let y = top; y <= bottom; y++) if (isFrame(right, y)) frameCount++;
     if (frameCount < (bottom - top + 1) * 0.92) break;
@@ -110,7 +116,7 @@ function cropBox(
 
   const w = right - left + 1;
   const h = bottom - top + 1;
-  if (w < MIN_MAP_SIDE || h < MIN_MAP_SIDE) {
+  if (w < PNG_MAP_MIN_SIDE || h < PNG_MAP_MIN_SIDE) {
     return { x: 0, y: 0, w: width, h: height };
   }
   if (top === 0 && left === 0 && w === width && h === height) {
@@ -475,14 +481,43 @@ function removeLandSpeckles(water: Uint8Array, width: number, height: number): v
   }
 }
 
-function outputSize(srcW: number, srcH: number): { width: number; height: number } {
-  const longest = Math.max(srcW, srcH);
-  const scale = longest > MAX_MAP_SIDE ? MAX_MAP_SIDE / longest : 1;
-  let width = Math.max(MIN_MAP_SIDE, Math.round(srcW * scale));
-  let height = Math.max(MIN_MAP_SIDE, Math.round(srcH * scale));
-  width = Math.min(5000, width);
-  height = Math.min(5000, height);
+export function clampPngMapCrop(
+  crop: PngMapCrop,
+  imageW: number,
+  imageH: number,
+): PngMapCrop {
+  const x = Math.max(0, Math.min(imageW - 2, Math.round(crop.x)));
+  const y = Math.max(0, Math.min(imageH - 2, Math.round(crop.y)));
+  const w = Math.max(2, Math.min(imageW - x, Math.round(crop.w)));
+  const h = Math.max(2, Math.min(imageH - y, Math.round(crop.h)));
+  return { x, y, w, h };
+}
+
+export function pngMapOutputSize(
+  cropW: number,
+  cropH: number,
+  longestSide = PNG_MAP_DEFAULT_SIDE,
+): { width: number; height: number } {
+  const cropLongest = Math.max(1, cropW, cropH);
+  const target = Math.max(
+    PNG_MAP_MIN_SIDE,
+    Math.min(PNG_MAP_MAX_SIDE, Math.round(longestSide) || PNG_MAP_DEFAULT_SIDE),
+  );
+  let width = Math.max(1, Math.round((cropW * target) / cropLongest));
+  let height = Math.max(1, Math.round((cropH * target) / cropLongest));
+  if (width > PNG_MAP_MAX_SIDE || height > PNG_MAP_MAX_SIDE) {
+    const scale = PNG_MAP_MAX_SIDE / Math.max(width, height);
+    width = Math.max(1, Math.round(width * scale));
+    height = Math.max(1, Math.round(height * scale));
+  }
   return { width, height };
+}
+
+export function defaultPngMapLongestSide(cropW: number, cropH: number): number {
+  return Math.max(
+    PNG_MAP_MIN_SIDE,
+    Math.min(PNG_MAP_DEFAULT_SIDE, Math.max(cropW, cropH)),
+  );
 }
 
 function downsampleMask(
@@ -517,18 +552,30 @@ export function worldFromRgba(
   data: Uint8ClampedArray,
   width: number,
   height: number,
+  options: PngMapConvertOptions = {},
 ): World {
   if (width < 2 || height < 2) throw new Error("image is too small");
-  const cropped = copyBox(data, width, height, cropBox(data, width, height));
+  const box = options.crop
+    ? clampPngMapCrop(options.crop, width, height)
+    : cropBox(data, width, height);
+  const cropped = copyBox(data, width, height, box);
+  const size = pngMapOutputSize(
+    cropped.width,
+    cropped.height,
+    options.longestSide ?? defaultPngMapLongestSide(cropped.width, cropped.height),
+  );
+  const analyzeSide = Math.min(
+    Math.max(cropped.width, cropped.height),
+    MAX_ANALYZE_SIDE,
+  );
   const analyzed = downscale(
     cropped.data,
     cropped.width,
     cropped.height,
-    MAX_ANALYZE_SIDE,
+    analyzeSide,
   );
   const water = classifyWaterMask(analyzed.data, analyzed.width, analyzed.height);
   removeLandSpeckles(water, analyzed.width, analyzed.height);
-  const size = outputSize(analyzed.width, analyzed.height);
   const kinds = downsampleMask(
     water,
     analyzed.width,
@@ -549,7 +596,7 @@ export function worldFromRgba(
   };
 }
 
-async function decodeImage(file: File): Promise<ImageData> {
+export async function decodePngMapFile(file: File): Promise<ImageData> {
   const bitmap = await createImageBitmap(file);
   try {
     const canvas = document.createElement("canvas");
@@ -577,10 +624,13 @@ export function isImageMapFile(file: File): boolean {
   );
 }
 
-export async function worldFromPngFile(file: File): Promise<World> {
+export async function worldFromPngFile(
+  file: File,
+  options: PngMapConvertOptions = {},
+): Promise<World> {
   if (!isImageMapFile(file)) {
     throw new Error("upload a PNG, JPEG, or WebP map image");
   }
-  const image = await decodeImage(file);
-  return worldFromRgba(image.data, image.width, image.height);
+  const image = await decodePngMapFile(file);
+  return worldFromRgba(image.data, image.width, image.height, options);
 }

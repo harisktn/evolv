@@ -27,7 +27,12 @@ import {
   localSaveFilename,
   readLocalSaveFile,
 } from "./save/localFiles";
-import { isImageMapFile, worldFromPngFile } from "./save/pngMap";
+import {
+  decodePngMapFile,
+  isImageMapFile,
+  worldFromRgba,
+} from "./save/pngMap";
+import { openPngMapCropDialog } from "./save/pngMapCrop";
 import {
   effectiveStat,
   maxHealthCapacity,
@@ -210,7 +215,7 @@ app.innerHTML = `
         <h3>Terrain</h3>
         <label class="field">
           <span class="field-label">Map size <strong id="map-size-value">100</strong></span>
-          <input id="map-size" type="range" min="25" max="5000" step="25" value="100" />
+          <input id="map-size" type="range" min="25" max="10000" step="25" value="100" />
         </label>
         <label class="field">
           <span class="field-label">Noise size <strong id="noise-size-value">3.2</strong></span>
@@ -371,7 +376,7 @@ app.innerHTML = `
           <input id="upload-save-input" type="file" accept=".json,.gz,.bin.gz,application/json,application/gzip,.png,image/png,.jpg,.jpeg,.webp,image/jpeg,image/webp" hidden />
           <input id="upload-png-map-input" type="file" accept=".png,image/png,.jpg,.jpeg,image/jpeg,.webp,image/webp" hidden />
         </div>
-        <p class="hint">A PNG world map becomes land and water from its coastlines and colors.</p>
+        <p class="hint">A PNG world map becomes land and water from its coastlines and colors. You can crop it and choose the resolution.</p>
         <p class="hint" id="save-status">—</p>
       </div>
     </details>
@@ -2147,7 +2152,15 @@ async function downloadListedSave(item: SaveMeta): Promise<void> {
 async function uploadPngMapFile(file: File): Promise<void> {
   try {
     setSaveStatus(`Reading map image ${file.name}…`);
-    const world = await worldFromPngFile(file);
+    const image = await decodePngMapFile(file);
+    const choice = await openPngMapCropDialog(image, file.name);
+    if (!choice) {
+      setSaveStatus("PNG map upload cancelled");
+      return;
+    }
+    setSaveStatus(`Building ${file.name} map…`);
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    const world = worldFromRgba(image.data, image.width, image.height, choice);
     applySavePayload({ version: 2, kind: "map", world }, file.name);
     setSaveStatus(
       `Loaded PNG map “${file.name}” as ${world.width}×${world.height} land/water (creatures kept)`,
