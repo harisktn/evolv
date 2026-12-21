@@ -32,14 +32,20 @@ const HANDLE_PX = 9;
 
 function ensureDialog(): HTMLElement {
   let overlay = document.querySelector<HTMLElement>("#png-crop-overlay");
-  if (overlay && overlay.querySelector("#png-crop-detail")) return overlay;
+  if (
+    overlay &&
+    overlay.querySelector("#png-crop-detail") &&
+    overlay.querySelector("#png-crop-title")?.textContent === "Crop map image"
+  ) {
+    return overlay;
+  }
   overlay?.remove();
   overlay = document.createElement("div");
   overlay.id = "png-crop-overlay";
   overlay.hidden = true;
   overlay.innerHTML = `
     <div class="png-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="png-crop-title">
-      <h3 id="png-crop-title">Crop PNG map</h3>
+      <h3 id="png-crop-title">Crop map image</h3>
       <p class="hint" id="png-crop-file">—</p>
       <p class="hint">Drag to crop. Choose the output resolution; one side can be up to ${PNG_MAP_MAX_SIDE}.</p>
       <div class="png-crop-stage">

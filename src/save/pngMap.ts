@@ -654,7 +654,87 @@ export function worldFromRgba(
   };
 }
 
+function isSvgMapFile(file: File): boolean {
+  const name = file.name.toLowerCase();
+  return file.type === "image/svg+xml" || name.endsWith(".svg");
+}
+
+function parseSvgLength(value: string | null): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.endsWith("%")) return null;
+  const n = Number.parseFloat(trimmed);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function svgSourceSize(svgText: string): { width: number; height: number } | null {
+  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
+  const svg = doc.documentElement;
+  if (!svg || svg.nodeName.toLowerCase() !== "svg") return null;
+  let width = parseSvgLength(svg.getAttribute("width"));
+  let height = parseSvgLength(svg.getAttribute("height"));
+  const viewBox = svg.getAttribute("viewBox");
+  if ((!width || !height) && viewBox) {
+    const parts = viewBox
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    if (parts.length === 4 && parts[2]! > 0 && parts[3]! > 0) {
+      width = width ?? parts[2]!;
+      height = height ?? parts[3]!;
+    }
+  }
+  if (!width || !height) return null;
+  return { width, height };
+}
+
+function svgRasterSize(
+  source: { width: number; height: number } | null,
+  naturalW: number,
+  naturalH: number,
+): { width: number; height: number } {
+  const srcW = naturalW > 0 ? naturalW : (source?.width ?? 2048);
+  const srcH = naturalH > 0 ? naturalH : (source?.height ?? 1024);
+  const longest = Math.max(srcW, srcH);
+  const target = Math.max(2048, Math.min(MAX_ANALYZE_SIDE, longest));
+  const scale = target / longest;
+  return {
+    width: Math.max(2, Math.round(srcW * scale)),
+    height: Math.max(2, Math.round(srcH * scale)),
+  };
+}
+
+function loadHtmlImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("could not decode SVG map"));
+    img.src = url;
+  });
+}
+
+async function decodeSvgMapFile(file: File): Promise<ImageData> {
+  const svgText = await file.text();
+  const sourceSize = svgSourceSize(svgText);
+  const blob = new Blob([svgText], { type: "image/svg+xml" });
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await loadHtmlImage(url);
+    const size = svgRasterSize(sourceSize, img.naturalWidth, img.naturalHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("canvas unavailable");
+    ctx.drawImage(img, 0, 0, size.width, size.height);
+    return ctx.getImageData(0, 0, size.width, size.height);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function decodePngMapFile(file: File): Promise<ImageData> {
+  if (isSvgMapFile(file)) return decodeSvgMapFile(file);
   const bitmap = await createImageBitmap(file);
   try {
     const canvas = document.createElement("canvas");
@@ -675,10 +755,12 @@ export function isImageMapFile(file: File): boolean {
     file.type === "image/png" ||
     file.type === "image/jpeg" ||
     file.type === "image/webp" ||
+    file.type === "image/svg+xml" ||
     name.endsWith(".png") ||
     name.endsWith(".jpg") ||
     name.endsWith(".jpeg") ||
-    name.endsWith(".webp")
+    name.endsWith(".webp") ||
+    name.endsWith(".svg")
   );
 }
 
@@ -687,7 +769,7 @@ export async function worldFromPngFile(
   options: PngMapConvertOptions = {},
 ): Promise<World> {
   if (!isImageMapFile(file)) {
-    throw new Error("upload a PNG, JPEG, or WebP map image");
+    throw new Error("upload a PNG, JPEG, WebP, or SVG map image");
   }
   const image = await decodePngMapFile(file);
   return worldFromRgba(image.data, image.width, image.height, options);

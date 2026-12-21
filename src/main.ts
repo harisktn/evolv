@@ -372,11 +372,11 @@ app.innerHTML = `
         </div>
         <div class="controls">
           <button type="button" id="upload-save-btn">Upload file</button>
-          <button type="button" id="upload-png-map-btn">Upload PNG map</button>
-          <input id="upload-save-input" type="file" accept=".json,.gz,.bin.gz,application/json,application/gzip,.png,image/png,.jpg,.jpeg,.webp,image/jpeg,image/webp" hidden />
-          <input id="upload-png-map-input" type="file" accept=".png,image/png,.jpg,.jpeg,image/jpeg,.webp,image/webp" hidden />
+          <button type="button" id="upload-png-map-btn">Upload map image</button>
+          <input id="upload-save-input" type="file" accept=".json,.gz,.bin.gz,application/json,application/gzip,.png,image/png,.jpg,.jpeg,.webp,image/jpeg,image/webp,.svg,image/svg+xml" hidden />
+          <input id="upload-png-map-input" type="file" accept=".png,image/png,.jpg,.jpeg,image/jpeg,.webp,image/webp,.svg,image/svg+xml" hidden />
         </div>
-        <p class="hint">A PNG world map becomes land and water from its coastlines and colors. You can crop it, choose the resolution, and set discernment for small islands.</p>
+        <p class="hint">A PNG, JPEG, WebP, or SVG world map becomes land and water from its coastlines and colors. You can crop it, choose the resolution, and set discernment for small islands.</p>
         <p class="hint" id="save-status">—</p>
       </div>
     </details>
@@ -2155,7 +2155,7 @@ async function uploadPngMapFile(file: File): Promise<void> {
     const image = await decodePngMapFile(file);
     const choice = await openPngMapCropDialog(image, file.name);
     if (!choice) {
-      setSaveStatus("PNG map upload cancelled");
+      setSaveStatus("Map image upload cancelled");
       return;
     }
     setSaveStatus(`Building ${file.name} map…`);
@@ -2163,10 +2163,10 @@ async function uploadPngMapFile(file: File): Promise<void> {
     const world = worldFromRgba(image.data, image.width, image.height, choice);
     applySavePayload({ version: 2, kind: "map", world }, file.name);
     setSaveStatus(
-      `Loaded PNG map “${file.name}” as ${world.width}×${world.height} land/water (creatures kept)`,
+      `Loaded map image “${file.name}” as ${world.width}×${world.height} land/water (creatures kept)`,
     );
   } catch (err) {
-    setSaveStatus(`PNG map upload failed: ${String(err)}`);
+    setSaveStatus(`Map image upload failed: ${String(err)}`);
   }
 }
 
