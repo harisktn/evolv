@@ -8,6 +8,7 @@ import {
 export const PNG_MAP_MAX_SIDE = 10000;
 export const PNG_MAP_MIN_SIDE = 25;
 export const PNG_MAP_DEFAULT_SIDE = 1000;
+export const PNG_MAP_DEFAULT_DETAIL = 88;
 const MAX_ANALYZE_SIDE = 4096;
 const LAND_FOOD = 0.28 * FOOD_MAX;
 const WATER_FOOD = 0.18 * FOOD_MAX;
@@ -17,6 +18,14 @@ export type PngMapCrop = { x: number; y: number; w: number; h: number };
 export type PngMapConvertOptions = {
   crop?: PngMapCrop;
   longestSide?: number;
+  /** 0 = coarse continents only, 100 = keep tiny islands and fine coasts. */
+  detail?: number;
+};
+
+type DetailParams = {
+  analyzeSide: number;
+  minLand: number;
+  landKeepFrac: number;
 };
 type Box = PngMapCrop;
 
@@ -173,18 +182,54 @@ function downscale(
   const dstH = Math.max(2, Math.round(height * scale));
   const out = new Uint8ClampedArray(dstW * dstH * 4);
   for (let y = 0; y < dstH; y++) {
-    const sy = Math.min(height - 1, Math.floor(((y + 0.5) * height) / dstH));
+    const y0 = Math.floor((y * height) / dstH);
+    const y1 = Math.max(y0 + 1, Math.floor(((y + 1) * height) / dstH));
     for (let x = 0; x < dstW; x++) {
-      const sx = Math.min(width - 1, Math.floor(((x + 0.5) * width) / dstW));
-      const si = (sy * width + sx) * 4;
+      const x0 = Math.floor((x * width) / dstW);
+      const x1 = Math.max(x0 + 1, Math.floor(((x + 1) * width) / dstW));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      let n = 0;
+      for (let sy = y0; sy < y1 && sy < height; sy++) {
+        for (let sx = x0; sx < x1 && sx < width; sx++) {
+          const si = (sy * width + sx) * 4;
+          r += data[si]!;
+          g += data[si + 1]!;
+          b += data[si + 2]!;
+          a += data[si + 3]!;
+          n++;
+        }
+      }
       const di = (y * dstW + x) * 4;
-      out[di] = data[si]!;
-      out[di + 1] = data[si + 1]!;
-      out[di + 2] = data[si + 2]!;
-      out[di + 3] = data[si + 3]!;
+      const inv = n > 0 ? 1 / n : 0;
+      out[di] = Math.round(r * inv);
+      out[di + 1] = Math.round(g * inv);
+      out[di + 2] = Math.round(b * inv);
+      out[di + 3] = Math.round(a * inv);
     }
   }
   return { data: out, width: dstW, height: dstH };
+}
+
+export function clampPngMapDetail(detail: number | undefined): number {
+  if (!Number.isFinite(detail)) return PNG_MAP_DEFAULT_DETAIL;
+  return Math.max(0, Math.min(100, Math.round(detail!)));
+}
+
+function detailParams(detail: number, pixelCount: number): DetailParams {
+  const t = clampPngMapDetail(detail) / 100;
+  const analyzeSide = Math.round(1024 + (MAX_ANALYZE_SIDE - 1024) * t);
+  const coarseMin = Math.max(18, Math.round(pixelCount * 0.00045));
+  const fineMin = t >= 0.92 ? 1 : Math.max(1, Math.round(4 - t * 3));
+  const minLand = Math.max(fineMin, Math.round(coarseMin * (1 - t) * (1 - t)));
+  const landKeepFrac = 0.5 - 0.38 * t;
+  return {
+    analyzeSide: Math.max(512, Math.min(MAX_ANALYZE_SIDE, analyzeSide)),
+    minLand,
+    landKeepFrac,
+  };
 }
 
 function estimateWaterColor(
@@ -445,10 +490,15 @@ function closeLandCracks(water: Uint8Array, width: number, height: number): void
   for (let i = 0; i < n; i++) water[i] = closed[i] ? 0 : 1;
 }
 
-function removeLandSpeckles(water: Uint8Array, width: number, height: number): void {
+function removeLandSpeckles(
+  water: Uint8Array,
+  width: number,
+  height: number,
+  minLand: number,
+): void {
+  if (minLand <= 1) return;
   const n = width * height;
   const seen = new Uint8Array(n);
-  const minLand = Math.max(6, Math.round(n * 0.00012));
   const stack = new Int32Array(n);
   for (let start = 0; start < n; start++) {
     if (water[start] || seen[start]) continue;
@@ -526,6 +576,7 @@ function downsampleMask(
   srcH: number,
   dstW: number,
   dstH: number,
+  landKeepFrac: number,
 ): Uint8Array {
   const kinds = new Uint8Array(dstW * dstH);
   for (let ty = 0; ty < dstH; ty++) {
@@ -542,7 +593,8 @@ function downsampleMask(
           total++;
         }
       }
-      kinds[ty * dstW + tx] = waterCount * 2 >= total ? KIND_WATER : KIND_LAND;
+      const landFrac = total > 0 ? 1 - waterCount / total : 0;
+      kinds[ty * dstW + tx] = landFrac >= landKeepFrac ? KIND_LAND : KIND_WATER;
     }
   }
   return kinds;
@@ -564,8 +616,13 @@ export function worldFromRgba(
     cropped.height,
     options.longestSide ?? defaultPngMapLongestSide(cropped.width, cropped.height),
   );
+  const detail = detailParams(
+    options.detail ?? PNG_MAP_DEFAULT_DETAIL,
+    cropped.width * cropped.height,
+  );
   const analyzeSide = Math.min(
     Math.max(cropped.width, cropped.height),
+    Math.max(detail.analyzeSide, Math.max(size.width, size.height)),
     MAX_ANALYZE_SIDE,
   );
   const analyzed = downscale(
@@ -575,13 +632,14 @@ export function worldFromRgba(
     analyzeSide,
   );
   const water = classifyWaterMask(analyzed.data, analyzed.width, analyzed.height);
-  removeLandSpeckles(water, analyzed.width, analyzed.height);
+  removeLandSpeckles(water, analyzed.width, analyzed.height, detail.minLand);
   const kinds = downsampleMask(
     water,
     analyzed.width,
     analyzed.height,
     size.width,
     size.height,
+    detail.landKeepFrac,
   );
   const foods = new Float32Array(kinds.length);
   for (let i = 0; i < kinds.length; i++) {

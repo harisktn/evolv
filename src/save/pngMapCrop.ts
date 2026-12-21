@@ -1,8 +1,10 @@
 import {
+  PNG_MAP_DEFAULT_DETAIL,
   PNG_MAP_DEFAULT_SIDE,
   PNG_MAP_MAX_SIDE,
   PNG_MAP_MIN_SIDE,
   clampPngMapCrop,
+  clampPngMapDetail,
   defaultPngMapLongestSide,
   pngMapOutputSize,
   type PngMapCrop,
@@ -11,6 +13,7 @@ import {
 export type PngMapCropChoice = {
   crop: PngMapCrop;
   longestSide: number;
+  detail: number;
 };
 
 type Handle =
@@ -29,7 +32,8 @@ const HANDLE_PX = 9;
 
 function ensureDialog(): HTMLElement {
   let overlay = document.querySelector<HTMLElement>("#png-crop-overlay");
-  if (overlay) return overlay;
+  if (overlay && overlay.querySelector("#png-crop-detail")) return overlay;
+  overlay?.remove();
   overlay = document.createElement("div");
   overlay.id = "png-crop-overlay";
   overlay.hidden = true;
@@ -49,6 +53,11 @@ function ensureDialog(): HTMLElement {
         <span class="field-label">Exact longest side</span>
         <input id="png-crop-side-input" type="number" min="${PNG_MAP_MIN_SIDE}" max="${PNG_MAP_MAX_SIDE}" step="1" value="${PNG_MAP_DEFAULT_SIDE}" />
       </label>
+      <label class="field">
+        <span class="field-label">Discernment <strong id="png-crop-detail-value">${PNG_MAP_DEFAULT_DETAIL}</strong></span>
+        <input id="png-crop-detail" type="range" min="0" max="100" step="1" value="${PNG_MAP_DEFAULT_DETAIL}" />
+      </label>
+      <p class="hint">Higher discernment keeps smaller islands and finer coastlines.</p>
       <p class="hint" id="png-crop-output">Output —</p>
       <div class="controls">
         <button type="button" id="png-crop-reset">Reset crop</button>
@@ -97,6 +106,8 @@ export function openPngMapCropDialog(
   const sideInput = overlay.querySelector<HTMLInputElement>("#png-crop-side-input")!;
   const sideValue = overlay.querySelector<HTMLElement>("#png-crop-side-value")!;
   const outputEl = overlay.querySelector<HTMLElement>("#png-crop-output")!;
+  const detailSlider = overlay.querySelector<HTMLInputElement>("#png-crop-detail")!;
+  const detailValue = overlay.querySelector<HTMLElement>("#png-crop-detail-value")!;
   const resetBtn = overlay.querySelector<HTMLButtonElement>("#png-crop-reset")!;
   const cancelBtn = overlay.querySelector<HTMLButtonElement>("#png-crop-cancel")!;
   const applyBtn = overlay.querySelector<HTMLButtonElement>("#png-crop-apply")!;
@@ -117,6 +128,7 @@ export function openPngMapCropDialog(
     image.height,
   );
   let longestSide = defaultPngMapLongestSide(crop.w, crop.h);
+  let detail = PNG_MAP_DEFAULT_DETAIL;
   let view = { scale: 1, ox: 0, oy: 0, dw: 1, dh: 1 };
   let drag: {
     handle: Handle;
@@ -124,6 +136,12 @@ export function openPngMapCropDialog(
     startY: number;
     crop: PngMapCrop;
   } | null = null;
+
+  const setDetail = (value: number) => {
+    detail = clampPngMapDetail(value);
+    detailSlider.value = String(detail);
+    detailValue.textContent = String(detail);
+  };
 
   const setLongestSide = (value: number) => {
     longestSide = Math.max(
@@ -291,6 +309,7 @@ export function openPngMapCropDialog(
         image.height,
       );
       setLongestSide(defaultPngMapLongestSide(crop.w, crop.h));
+      setDetail(PNG_MAP_DEFAULT_DETAIL);
       draw();
     };
     const onCancel = () => finish(null);
@@ -298,6 +317,7 @@ export function openPngMapCropDialog(
       finish({
         crop: clampPngMapCrop(crop, image.width, image.height),
         longestSide,
+        detail,
       });
     const onOverlayDown = (event: PointerEvent) => {
       if (event.target === overlay) finish(null);
@@ -345,6 +365,7 @@ export function openPngMapCropDialog(
 
     sideSlider.oninput = () => setLongestSide(Number(sideSlider.value));
     sideInput.oninput = () => setLongestSide(Number(sideInput.value));
+    detailSlider.oninput = () => setDetail(Number(detailSlider.value));
     resetBtn.addEventListener("click", onReset);
     cancelBtn.addEventListener("click", onCancel);
     applyBtn.addEventListener("click", onApply);
@@ -359,6 +380,7 @@ export function openPngMapCropDialog(
     overlay.hidden = false;
     layout();
     setLongestSide(longestSide);
+    setDetail(detail);
     draw();
     applyBtn.focus();
   });

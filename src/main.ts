@@ -376,7 +376,7 @@ app.innerHTML = `
           <input id="upload-save-input" type="file" accept=".json,.gz,.bin.gz,application/json,application/gzip,.png,image/png,.jpg,.jpeg,.webp,image/jpeg,image/webp" hidden />
           <input id="upload-png-map-input" type="file" accept=".png,image/png,.jpg,.jpeg,image/jpeg,.webp,image/webp" hidden />
         </div>
-        <p class="hint">A PNG world map becomes land and water from its coastlines and colors. You can crop it and choose the resolution.</p>
+        <p class="hint">A PNG world map becomes land and water from its coastlines and colors. You can crop it, choose the resolution, and set discernment for small islands.</p>
         <p class="hint" id="save-status">—</p>
       </div>
     </details>

@@ -67,7 +67,7 @@ Preset maps are stored as gzipped binary. Rebuild them with `npm run pack-preset
 - **Reset** — respawn 180 creatures spread across the current map; does not re-roll terrain
 - **Map editor** — paint land/water/rock, brush add/erase life (Space-drag still pans)
 - **Local files** — download or upload a map, creature, or full state on this computer
-- **Upload PNG map** — crop a PNG (or JPEG/WebP) map, choose a resolution up to 10000 on a side, and turn it into land and water
+- **Upload PNG map** — crop a PNG (or JPEG/WebP) map, choose a resolution up to 10000 on a side, set discernment for small islands, and turn it into land and water
 
 ## Simulation (short)
 
