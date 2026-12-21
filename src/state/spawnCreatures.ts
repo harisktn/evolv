@@ -57,6 +57,15 @@ function collectSpawnIndices(world: World, landOnly: boolean): Uint32Array {
   return out;
 }
 
+function shuffleIndices(indices: Uint32Array, rng: () => number): void {
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = indices[i]!;
+    indices[i] = indices[j]!;
+    indices[j] = tmp;
+  }
+}
+
 export function spawnCreatures(
   world: World,
   count = INITIAL_CREATURE_COUNT,
@@ -64,6 +73,7 @@ export function spawnCreatures(
   startId = 1,
   template: SavedCreatureTemplate | null = null,
   landOnly = false,
+  spread = false,
 ): { creatures: Creature[]; nextCreatureId: number } {
   const rng = mulberry32(seed);
   const { width, height, tileSize, kinds } = world;
@@ -80,9 +90,21 @@ export function spawnCreatures(
   const creatures: Creature[] = [];
   let nextId = startId;
 
+  if (spread) {
+    fallbackWalkable = landOnly
+      ? collectSpawnIndices(world, true)
+      : collectWalkableIndices(world);
+    if (fallbackWalkable.length === 0) {
+      return { creatures: [], nextCreatureId: startId };
+    }
+    shuffleIndices(fallbackWalkable, rng);
+  }
+
   for (let i = 0; i < count; i++) {
     let idx = -1;
-    if (fallbackWalkable === null) {
+    if (spread && fallbackWalkable !== null) {
+      idx = fallbackWalkable[i % fallbackWalkable.length]!;
+    } else if (fallbackWalkable === null) {
       while (attemptsLeft > 0) {
         attemptsLeft--;
         const cand = Math.floor(rng() * total);

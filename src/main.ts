@@ -2,7 +2,7 @@ import "./style.css";
 import { createInitialState, tileAt } from "./state/createWorld";
 import { spawnCreatures } from "./state/spawnCreatures";
 import { setWorldParam, worldParams } from "./state/worldParams";
-import { GESTATION_DURATION, type State } from "./state/types";
+import { GESTATION_DURATION, KIND_LAND, type State } from "./state/types";
 import {
   createBinarySave,
   createSave,
@@ -81,7 +81,7 @@ import {
 const TPS_MIN = 1;
 const TPS_MAX = 2000;
 const TPS_DEFAULT = 12;
-const WEBSITE_HORSE_COUNT = 180;
+const RESET_CREATURE_COUNT = 180;
 const SPEED_SLIDER_MAX = 1000;
 /** Soft cap when map display is on (sync + draw each tick). */
 const MAX_TICKS_PER_FRAME_DISPLAY = 250;
@@ -224,17 +224,17 @@ app.innerHTML = `
         </label>
         <h3>Seed</h3>
         <div class="seed-row">
-          <input id="world-seed" type="number" min="0" step="1" value="1" />
+          <input id="world-seed" type="number" min="0" step="1" value="" placeholder="—" />
           <button type="button" id="random-seed">Random</button>
           <button type="button" id="apply-seed" class="primary">Apply</button>
   </div>
         <h3>Applied</h3>
         <dl class="stat-grid compact">
-          <dt>map</dt><dd id="stat-map">100×100</dd>
-          <dt>noise</dt><dd id="stat-noise">3.2</dd>
-          <dt>water/rock</dt><dd id="stat-levels">0.38 / 0.72</dd>
-          <dt>octaves</dt><dd id="stat-octaves">4</dd>
-          <dt>seed</dt><dd id="stat-seed">1</dd>
+          <dt>map</dt><dd id="stat-map">—</dd>
+          <dt>noise</dt><dd id="stat-noise">—</dd>
+          <dt>water/rock</dt><dd id="stat-levels">—</dd>
+          <dt>octaves</dt><dd id="stat-octaves">—</dd>
+          <dt>seed</dt><dd id="stat-seed">—</dd>
         </dl>
   </div>
     </details>
@@ -477,15 +477,24 @@ let waterLevel = 0.38;
 let rockLevel = 0.72;
 let octaves = 4;
 let foodRichness = 1;
-let state: State = createInitialState({
-  seed: worldSeed,
-  size: mapSize,
-  noiseScale,
-  waterLevel,
-  rockLevel,
-  octaves,
-  foodRichness,
-});
+function emptyBootState(): State {
+  return {
+    tick: 0,
+    world: {
+      width: 1,
+      height: 1,
+      tileSize: 1,
+      kinds: new Uint8Array([1]),
+      foods: new Float32Array([0]),
+    },
+    creatures: [],
+    nextCreatureId: 1,
+  };
+}
+
+let state: State = emptyBootState();
+let bootReady = false;
+let worldSeedKnown = false;
 let activeTab: ViewTab = "world";
 let hoverTile: HoverTile | null = null;
 let hoverCreatureId: number | null = null;
@@ -590,7 +599,9 @@ function syncSpeedFromSlider(): void {
 }
 
 function readSeedInput(): number {
-  const n = Number(worldSeedInput.value);
+  const raw = worldSeedInput.value.trim();
+  if (raw === "") return worldSeed;
+  const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) return worldSeed;
   return Math.floor(n);
 }
@@ -684,20 +695,29 @@ async function applyWorldGen(seed = readSeedInput()): Promise<void> {
   resetCameraFit();
   resetGeneCameraFit();
   clearGenePoints();
+  worldSeedKnown = true;
   statSeed.textContent = String(worldSeed);
   updateGenStats();
 }
 
-/** Keep the current map; respawn creatures and reset tick. */
+function worldHasLand(world: State["world"]): boolean {
+  for (let i = 0; i < world.kinds.length; i++) {
+    if (world.kinds[i] === KIND_LAND) return true;
+  }
+  return false;
+}
+
+/** Keep the current map; respawn 180 spread-out creatures and reset tick. */
 function resetCreatures(): void {
-  const websiteHorses = !savesWritable && savedCreature != null;
+  if (!bootReady) return;
   const { creatures, nextCreatureId } = spawnCreatures(
     state.world,
-    websiteHorses ? WEBSITE_HORSE_COUNT : undefined,
+    RESET_CREATURE_COUNT,
     (worldSeed + 1) >>> 0,
     1,
-    websiteHorses ? savedCreature : null,
-    websiteHorses,
+    null,
+    worldHasLand(state.world),
+    true,
   );
   state = {
     ...state,
@@ -1002,7 +1022,7 @@ function renderHud(opts: { fullInspect: boolean }): void {
 
   statTick.textContent = String(tickVal);
   statAlive.textContent = String(aliveVal);
-  statSeed.textContent = String(worldSeed);
+  statSeed.textContent = worldSeedKnown ? String(worldSeed) : "—";
   updateGenStats();
   statRunning.textContent = running ? "yes" : "no";
   statSpeed.textContent = formatTps(targetTps);
@@ -1016,6 +1036,13 @@ function renderHud(opts: { fullInspect: boolean }): void {
 }
 
 function render(): void {
+  if (!bootReady) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#0d0f0b";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
   if (activeTab === "world") {
     if (mapDisplayEnabled) {
       if (simWorker.available) {
@@ -1608,7 +1635,7 @@ function syncGenControlsFromVars(): void {
   rockLevelSlider.value = String(rockLevel);
   octavesSlider.value = String(octaves);
   foodRichSlider.value = String(foodRichness);
-  worldSeedInput.value = String(worldSeed);
+  worldSeedInput.value = worldSeedKnown ? String(worldSeed) : "";
   mapSizeValue.textContent = String(mapSize);
   noiseSizeValue.textContent = noiseScale.toFixed(1);
   waterLevelValue.textContent = waterLevel.toFixed(2);
@@ -1642,19 +1669,24 @@ function applySaveWriteUi(): void {
 async function startWebsiteWorld(): Promise<void> {
   const items = await listSaves();
   const island = items.find((item) => item.type === "map" && item.name === "island");
-  const horse = items.find(
-    (item) => item.type === "creature" && item.name === "horse",
-  );
   if (island) await loadSaveById(island.id);
-  if (horse) await loadSaveById(horse.id);
+  state = {
+    ...state,
+    tick: 0,
+    creatures: [],
+    nextCreatureId: 1,
+  };
   setWorldParam("landRegen", 0.5);
   setWorldParam("waterRegen", 0.5);
   setWorldParam("lifespan", 10000);
   syncWorldParamSlidersFromState();
   syncLifespanSliderFromState();
   simWorker.setParams(worldParams);
-  resetCreatures();
-  setSaveStatus("Island with horse. Press Play.");
+  invalidateSim();
+  worldSeedKnown = false;
+  worldSeedInput.value = "";
+  statSeed.textContent = "—";
+  setSaveStatus("Island loaded. Press Reset to populate, then Play.");
 }
 
 async function bootSaves(): Promise<void> {
@@ -1668,7 +1700,23 @@ async function bootSaves(): Promise<void> {
     } catch (err) {
       setSaveStatus(`Preset start failed: ${String(err)}`);
     }
+  } else {
+    state = createInitialState({
+      seed: worldSeed,
+      size: mapSize,
+      noiseScale,
+      waterLevel,
+      rockLevel,
+      octaves,
+      foodRichness,
+    });
+    worldSeedKnown = true;
+    worldSeedInput.value = String(worldSeed);
+    invalidateMapAtlas();
+    resetCameraFit();
+    updateGenStats();
   }
+  bootReady = true;
 }
 
 function renderSaveList(items: SaveMeta[]): void {
@@ -1874,6 +1922,7 @@ async function loadSaveById(id: string): Promise<void> {
         Number.isFinite(savedLifespan) && savedLifespan >= 0 ? savedLifespan : 0;
       simWorker.setParams(worldParams);
       worldSeed = payload.gen.worldSeed;
+      worldSeedKnown = true;
       mapSize = payload.gen.mapSize;
       noiseScale = payload.gen.noiseScale;
       waterLevel = payload.gen.waterLevel;
@@ -2038,6 +2087,7 @@ setActiveTab("world");
 resetCameraFit();
 clearGenePoints();
 void simWorker.init().then(async (ok) => {
+  await bootSaves();
   if (ok) {
     simWorker.ensureLoaded(state, worldParams);
     pushWorkerConfig();
@@ -2045,6 +2095,5 @@ void simWorker.init().then(async (ok) => {
   } else {
     void ensureWasm();
   }
-  await bootSaves();
 });
 requestAnimationFrame(frame);
