@@ -19,5 +19,12 @@
     "name": "horse",
     "createdAt": "2026-12-19T09:00:03.675Z",
     "format": "json"
+  },
+  {
+    "id": "85bbb466-98db-4fef-8f75-75da7a19924c",
+    "type": "creature",
+    "name": "camel",
+    "createdAt": "2026-12-23T08:00:00.000Z",
+    "format": "json"
   }
 ]

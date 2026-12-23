@@ -11,6 +11,7 @@ const PAYLOADS = path.join(PRESETS, "payloads");
 const FOOD_MAX = 1;
 
 const HORSE_ID = "3144bf3d-c187-4fa4-ab3b-4ccb85204762";
+const CAMEL_ID = "85bbb466-98db-4fef-8f75-75da7a19924c";
 const SHATTERED_ID = "7c0bc14b-7124-47a9-bd7d-6fa3686681e8";
 const ISLAND_ID = "9f3c2a10-2000-4b7e-9c11-0a15a11d0200";
 
@@ -158,6 +159,20 @@ index.push({
   type: "creature",
   name: "horse",
   createdAt: "2026-12-19T09:00:03.675Z",
+  format: "json",
+});
+
+const camel = readLocalSave(CAMEL_ID);
+if (!camel || camel.format !== "json") throw new Error("missing camel save");
+fs.writeFileSync(
+  path.join(PAYLOADS, `${CAMEL_ID}.json`),
+  `${JSON.stringify(camel.payload)}\n`,
+);
+index.push({
+  id: CAMEL_ID,
+  type: "creature",
+  name: "camel",
+  createdAt: "2026-12-23T08:00:00.000Z",
   format: "json",
 });
 
